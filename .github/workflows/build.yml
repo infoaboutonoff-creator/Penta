@@ -3977,7 +3977,6 @@ jobs:
         working-directory: ScreenPen
         run: gradle assembleRelease --no-daemon
       - name: Build debug APK
-        continue-on-error: true
         working-directory: ScreenPen
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
