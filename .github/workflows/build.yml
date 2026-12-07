@@ -2083,8 +2083,7 @@ jobs:
               private var tv: TextView? = null
               private var nextBtn: IconView? = null
               private var resetBtn: IconView? = null
-              private var lp: WindowMan
-                            private var lp: WindowManager.LayoutParams? = null
+             private var lp: WindowManager.LayoutParams? = null
 
               private var state = 0 // 0 idle, 1 running, 2 paused
               private var acc = 0L
