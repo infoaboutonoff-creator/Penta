@@ -86,8 +86,8 @@ jobs:
                   applicationId = "com.abcstudy.screenpen2"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "2.0"
+                  versionCode = 3
+                  versionName = "3.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -219,6 +219,7 @@ jobs:
           import android.graphics.Paint
           import android.graphics.Path
           import android.graphics.RectF
+          import android.graphics.SweepGradient
           import android.graphics.drawable.GradientDrawable
           import android.view.MotionEvent
           import android.view.View
@@ -274,7 +275,8 @@ jobs:
           enum class Ic {
               PEN, ERASER, UNDO, REDO, EYE, EYE_OFF, SELECT, ORIENT, HL, SHAPES, PAGES, LASER, TIMER,
               SAVE, TRASH, CLOSE, CURSOR, LOCK, UNLOCK, RESIZE, BACK, CHEV_R, CHEV_U, CHEV_D, PLUS, MINUS,
-              PLAY, PAUSE, NEXT, RESET, LINE, RECT, OVAL, ARROW, GRIP, CHECK, TOOLBAR, MENU, SUN, MOON
+              PLAY, PAUSE, NEXT, RESET, LINE, RECT, OVAL, ARROW, GRIP, CHECK, TOOLBAR, MENU, SUN, MOON,
+              PAPER, FINE, MARKER, PENCIL
           }
 
           object Icons {
@@ -417,6 +419,13 @@ jobs:
                           addRoundRect(RectF(3f, 8f, 21f, 16f), 3f, 3f, Path.Direction.CW)
                           addCircle(8f, 12f, 0.8f, Path.Direction.CW); addCircle(12f, 12f, 0.8f, Path.Direction.CW); addCircle(16f, 12f, 0.8f, Path.Direction.CW)
                       }
+                      Ic.PAPER -> { pl(6f, 3f, 14f, 3f, 19f, 8f, 19f, 21f, 6f, 21f, close = true); pl(14f, 3f, 14f, 8f, 19f, 8f) }
+                      Ic.FINE -> { pl(12f, 3f, 12f, 14f); pl(8.5f, 14f, 15.5f, 14f, 12f, 21f, close = true) }
+                      Ic.MARKER -> {
+                          addRoundRect(RectF(8f, 3f, 16f, 13f), 1.5f, 1.5f, Path.Direction.CW)
+                          pl(8f, 13f, 16f, 13f, 14f, 20f, 10f, 20f, close = true)
+                      }
+                      Ic.PENCIL -> { pl(15f, 4f, 20f, 9f, 9f, 20f, 4f, 20f, 4f, 15f, close = true); pl(13f, 6f, 18f, 11f); pl(4f, 15f, 9f, 20f) }
                   }
               }
           }
@@ -450,6 +459,95 @@ jobs:
                       val dr = (context.dp(value) / 2f).coerceIn(context.dp(1.5f), r * 0.5f)
                       c.drawCircle(cx, cy, dr, p)
                   }
+              }
+          }
+
+          /** Rainbow round button: opens the "any colour" picker. */
+          class RainbowDot(ctx: Context) : View(ctx) {
+              private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val ringP = Paint(Paint.ANTI_ALIAS_FLAG)
+              override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+                  p.shader = SweepGradient(
+                      w / 2f, h / 2f,
+                      intArrayOf(
+                          0xFFFF3B30.toInt(), 0xFFFFCC00.toInt(), 0xFF34C759.toInt(),
+                          0xFF00C7FF.toInt(), 0xFF2F6BFF.toInt(), 0xFFB44DFF.toInt(), 0xFFFF3B30.toInt()
+                      ),
+                      null
+                  )
+              }
+              override fun onDraw(c: Canvas) {
+                  val cx = width / 2f
+                  val cy = height / 2f
+                  val r = min(width, height) / 2f
+                  c.drawCircle(cx, cy, r * 0.46f, p)
+                  ringP.style = Paint.Style.STROKE
+                  ringP.strokeWidth = context.dp(1.6f)
+                  ringP.color = Color.WHITE
+                  c.drawCircle(cx, cy, r * 0.58f, ringP)
+                  Icons.draw(c, Ic.PLUS, cx, cy, r * 0.8f, Color.WHITE, 2.4f)
+              }
+          }
+
+          /**
+           * Calibration box for "back of the pen erases". The dashed circle is the width you set.
+           * Touch it with the pen tip, then the back: the live reading shows the real touch size.
+           */
+          class WidthTestView(ctx: Context, private val p: Prefs, private val fg: Int, private val sub: Int, private val bg: Int) : View(ctx) {
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val rect = RectF()
+              private var live = 0f
+              private val dashE = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+
+              override fun onDraw(c: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val dens = context.resources.displayMetrics.density
+                  paint.style = Paint.Style.FILL
+                  paint.color = bg
+                  rect.set(0f, 0f, w, h)
+                  c.drawRoundRect(rect, context.dp(14f), context.dp(14f), paint)
+                  val thr = context.dp(p.int(K.ER_BACK_W).toFloat())
+                  val cx = context.dp(42f)
+                  val cy = h / 2f
+                  if (live > 0f) {
+                      paint.style = Paint.Style.FILL
+                      paint.color = withAlpha(C.ACCENT, 90)
+                      c.drawCircle(cx, cy, live / 2f, paint)
+                  }
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeWidth = context.dp(2f)
+                  paint.color = fg
+                  paint.pathEffect = dashE
+                  c.drawCircle(cx, cy, thr / 2f, paint)
+                  paint.pathEffect = null
+                  paint.style = Paint.Style.FILL
+                  paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                  paint.textSize = context.dp(13f)
+                  val tx = context.dp(86f)
+                  paint.color = fg
+                  c.drawText("Circle: " + Math.round(thr / dens) + " dp", tx, cy - context.dp(16f), paint)
+                  paint.color = sub
+                  val liveText = if (live > 0f) "Your touch: " + Math.round(live / dens) + " dp" else "Your touch: --"
+                  c.drawText(liveText, tx, cy + context.dp(2f), paint)
+                  paint.color = C.ACCENT
+                  val verdict = if (live <= 0f) "Touch the circle with the pen" else if (live > thr) "Back: erases" else "Tip: writes"
+                  c.drawText(verdict, tx, cy + context.dp(20f), paint)
+              }
+
+              override fun onTouchEvent(e: MotionEvent): Boolean {
+                  when (e.actionMasked) {
+                      MotionEvent.ACTION_DOWN -> {
+                          parent?.requestDisallowInterceptTouchEvent(true)
+                          live = e.getTouchMajor(0)
+                          invalidate()
+                      }
+                      MotionEvent.ACTION_MOVE -> {
+                          live = max(live, e.getTouchMajor(0))
+                          invalidate()
+                      }
+                  }
+                  return true
               }
           }
 
@@ -646,6 +744,21 @@ jobs:
               const val PG_BG_ALPHA = "pgBgAlpha"
               const val PG_X = "pgX"
               const val PG_Y = "pgY"
+              // ---- new in 3.0
+              const val PEN_STYLE = "penStyle"
+              const val FINE_W = "fineW"
+              const val MARK_W = "markW"
+              const val PENCIL_W = "pencilW"
+              const val CUSTOM = "customColors"
+              const val ER_BACK = "erBack"
+              const val ER_BACK_W = "erBackW"
+              const val PAPER_ON = "paperOn"
+              const val PAPER_X = "paperX"
+              const val PAPER_Y = "paperY"
+              const val PAPER_W = "paperW"
+              const val PAPER_H = "paperH"
+              const val PAPER_COLOR = "paperColor"
+              const val PAPER_ALPHA = "paperAlpha"
           }
 
           class Item(val id: String, val label: String, val ic: Ic, val desc: String)
@@ -675,7 +788,12 @@ jobs:
                       K.TM_FX to true, K.TM_VIB to true, K.TM_VIB_STR to 3, K.TM_SHOW_RESET to true,
                       K.THEME to "light",
                       K.PG_X to 24, K.PG_Y to 330, K.TM_ROUND to 85,
-                      K.PG_OUTLINE to true, K.PG_BG to 0xFF1E2430.toInt(), K.PG_BG_ALPHA to 0
+                      K.PG_OUTLINE to true, K.PG_BG to 0xFF1E2430.toInt(), K.PG_BG_ALPHA to 0,
+                      K.PEN_STYLE to "pen", K.FINE_W to 2, K.MARK_W to 10, K.PENCIL_W to 3,
+                      K.CUSTOM to "",
+                      K.ER_BACK to false, K.ER_BACK_W to 14,
+                      K.PAPER_ON to false, K.PAPER_X to 0, K.PAPER_Y to 0, K.PAPER_W to 0, K.PAPER_H to 0,
+                      K.PAPER_COLOR to 0xFFFFFFFF.toInt(), K.PAPER_ALPHA to 100
                   )
 
                   val ITEMS: List<Item> = listOf(
@@ -689,6 +807,7 @@ jobs:
                       Item("eye", "Show / hide ink", Ic.EYE, "Hide everything without clearing"),
                       Item("orient", "Rotate toolbar", Ic.ORIENT, "Switch horizontal and vertical"),
                       Item("pages", "Pages", Ic.PAGES, "Floating page bar: previous, next, new, delete"),
+                      Item("paper", "Paper", Ic.PAPER, "Blank sheet on the screen to write on. Double-tap it to move or resize"),
                       Item("timer", "Timer", Ic.TIMER, "Floating question timer"),
                       Item("save", "Save as image", Ic.SAVE, "Transparent PNG of this page"),
                       Item("clear", "Clear page", Ic.TRASH, "Remove all ink on this page"),
@@ -719,6 +838,23 @@ jobs:
                   str(K.FAVS).split(",").mapNotNull { runCatching { java.lang.Long.parseLong(it, 16).toInt() }.getOrNull() }.toMutableList()
 
               fun setFavs(l: List<Int>) = set(K.FAVS, l.joinToString(",") { Integer.toHexString(it) })
+
+              /** Colours the user made with the picker and saved. They show next to the normal colours. */
+              fun customs(): MutableList<Int> =
+                  str(K.CUSTOM).split(",").mapNotNull { runCatching { java.lang.Long.parseLong(it, 16).toInt() }.getOrNull() }.toMutableList()
+
+              fun setCustoms(l: List<Int>) = set(K.CUSTOM, l.joinToString(",") { Integer.toHexString(it) })
+
+              fun addCustom(c: Int) {
+                  if (C.PALETTE.contains(c)) return
+                  val l = customs()
+                  if (l.contains(c)) return
+                  l.add(c)
+                  while (l.size > 16) l.removeAt(0)
+                  setCustoms(l)
+              }
+
+              fun removeCustom(c: Int) = setCustoms(customs().filter { it != c })
 
               fun presets(): List<Int> = str(K.TM_PRESETS).split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
           }
@@ -755,7 +891,7 @@ jobs:
               fun toArray(): FloatArray = a.copyOf(n)
           }
 
-          /** kind: 0 = pen (smooth), 1 = highlighter (smooth, translucent), 2 = shape / straight lines. */
+          /** kind: 0 = pen, 1 = highlighter (translucent), 2 = shape / straight lines, 3 = pencil, 4 = marker. */
           class Stroke(val kind: Int, val color: Int, val width: Float, val pts: FloatArray, val locked: Boolean = false) {
               val count: Int get() = pts.size / 2
 
@@ -1079,11 +1215,19 @@ jobs:
               var shape = 0 // 0 line, 1 rect, 2 oval, 3 arrow
               var penColor = Color.RED
               var penW = 4f
+              var fineW = 2f
+              var markW = 10f
+              var pencilW = 3f
+              var penStyle = 0 // 0 regular, 1 fine, 2 marker, 3 pencil
               var hlW = 22f
               var erArea = true
               var erW = 28f
               var straighten = true
               var palm = "off"
+              var backErase = false   // the wide back of the pen erases automatically
+              var backW = 40f         // touches wider than this (px) count as the back of the pen
+              var paperRect: RectF? = null
+              var onPaperDouble: (() -> Unit)? = null
               var hidden = false
                   set(v) { field = v; invalidate() }
               var onCommit: (() -> Unit)? = null
@@ -1099,6 +1243,7 @@ jobs:
               // live gesture
               private var gesture = 0
               private var ignoring = false
+              private var backMode = false
               private val cur = FL()
               private var curPath = Path()
               private var lastX = 0f
@@ -1113,6 +1258,18 @@ jobs:
               private var erX = 0f
               private var erY = 0f
               private var erActive = false
+
+              // double tap on the paper
+              private var commitCount = 0
+              private var tdX = 0f
+              private var tdY = 0f
+              private var tdT = 0L
+              private var tdMoved = false
+              private var tdCommit = 0
+              private var lastTapT = 0L
+              private var lastTapX = 0f
+              private var lastTapY = 0f
+              private var lastTapCommitted = false
 
               // selection
               private val sel = ArrayList<Stroke>()          // the selected pieces (drawn with the move/scale/rotate matrix)
@@ -1162,6 +1319,28 @@ jobs:
               val hasUndo: Boolean get() = page.undo.isNotEmpty()
               val hasRedo: Boolean get() = page.redo.isNotEmpty()
 
+              // ------------------------------------------------------------------ pen styles
+              private fun curKind(): Int = if (tool == Tool.HL) 1 else when (penStyle) {
+                  2 -> 4
+                  3 -> 3
+                  else -> 0
+              }
+
+              private fun curWidth(): Float = if (tool == Tool.HL) hlW else when (penStyle) {
+                  1 -> fineW
+                  2 -> markW
+                  3 -> pencilW
+                  else -> penW
+              }
+
+              private fun kindAlpha(k: Int) {
+                  when (k) {
+                      1 -> sp.alpha = 105
+                      3 -> sp.alpha = 170
+                      4 -> sp.alpha = 225
+                  }
+              }
+
               // ------------------------------------------------------------------ drawing
               override fun onDraw(c: Canvas) {
                   if (hidden) return
@@ -1176,15 +1355,18 @@ jobs:
                   when (gesture) {
                       1 -> {
                           sp.style = Paint.Style.STROKE
-                          val hl = tool == Tool.HL
-                          sp.strokeWidth = if (hl) hlW else penW
-                          sp.strokeCap = if (hl) Paint.Cap.SQUARE else Paint.Cap.ROUND
+                          val k = curKind()
+                          sp.strokeWidth = curWidth()
+                          sp.strokeCap = if (k == 1) Paint.Cap.SQUARE else Paint.Cap.ROUND
                           sp.color = penColor
-                          if (hl) sp.alpha = 105
+                          kindAlpha(k)
+                          sp.pathEffect = null
                           c.drawPath(curPath, sp)
                       }
                       2 -> shapePts?.let {
-                          sp.strokeWidth = penW; sp.strokeCap = Paint.Cap.ROUND; sp.color = penColor
+                          sp.style = Paint.Style.STROKE
+                          sp.strokeWidth = curWidth(); sp.strokeCap = Paint.Cap.ROUND; sp.color = penColor
+                          sp.pathEffect = null
                           val p = Path()
                           p.moveTo(it[0], it[1])
                           var i = 2
@@ -1196,6 +1378,7 @@ jobs:
                           boxPath.moveTo(lasso.a[0], lasso.a[1])
                           var i = 2
                           while (i < lasso.n) { boxPath.lineTo(lasso.a[i], lasso.a[i + 1]); i += 2 }
+                          sp.style = Paint.Style.STROKE
                           sp.pathEffect = dash; sp.strokeWidth = 1.6f * d; sp.color = C.ACCENT; sp.strokeCap = Paint.Cap.ROUND
                           c.drawPath(boxPath, sp)
                           sp.pathEffect = null
@@ -1216,7 +1399,7 @@ jobs:
                   sp.strokeWidth = s.width
                   sp.strokeCap = if (s.kind == 1) Paint.Cap.SQUARE else Paint.Cap.ROUND
                   sp.color = s.color
-                  if (s.kind == 1) sp.alpha = 105
+                  kindAlpha(s.kind)
                   sp.pathEffect = null
                   c.drawPath(s.path, sp)
               }
@@ -1269,32 +1452,76 @@ jobs:
               }
 
               // ------------------------------------------------------------------ touch
+              private fun isBack(e: MotionEvent): Boolean =
+                  e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || e.getTouchMajor(0) > backW
+
               override fun onTouchEvent(e: MotionEvent): Boolean {
                   if (hidden) return false
                   val a = e.actionMasked
                   if (a == MotionEvent.ACTION_DOWN) {
                       ignoring = false
+                      backMode = false
                       if (palm == "stylus" && e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) ignoring = true
                       if (palm == "palm" && e.getTouchMajor(0) > 110f * d) ignoring = true
+                      if (!ignoring) {
+                          tdX = e.x; tdY = e.y; tdT = SystemClock.uptimeMillis(); tdMoved = false; tdCommit = commitCount
+                          if (backErase && (tool == Tool.PEN || tool == Tool.HL || tool == Tool.SHAPE) && isBack(e)) backMode = true
+                      }
                   }
                   if (ignoring) {
                       if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) ignoring = false
                       return true
                   }
                   if (palm != "off" && e.pointerCount > 1) return true
-                  when (tool) {
+                  if (a == MotionEvent.ACTION_MOVE) {
+                      if (!tdMoved && hypot(e.x - tdX, e.y - tdY) > 12f * d) tdMoved = true
+                      // the pen started as a tiny stroke but the touch is wide: it was the back of the pen
+                      if (backErase && !backMode && gesture == 1 && cur.n <= 16 && isBack(e)) {
+                          removeCallbacks(holdRun)
+                          curPath = Path()
+                          gesture = 0
+                          backMode = true
+                          eraseTouch(MotionEvent.ACTION_DOWN, e)
+                          return true
+                      }
+                  }
+                  val t = if (backMode) Tool.ERASER else tool
+                  when (t) {
                       Tool.PEN, Tool.HL -> penTouch(a, e)
                       Tool.SHAPE -> shapeTouch(a, e)
                       Tool.ERASER -> eraseTouch(a, e)
                       Tool.SELECT -> selectTouch(a, e)
                       Tool.LASER -> laserTouch(a, e)
                   }
+                  if (a == MotionEvent.ACTION_UP) endTap(e)
+                  if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) backMode = false
                   return true
+              }
+
+              /** Two quick taps on the paper: unlock it for moving. The two dots they drew are removed again. */
+              private fun endTap(e: MotionEvent) {
+                  val now = SystemClock.uptimeMillis()
+                  val pr = paperRect
+                  val t = tool
+                  val ok = t == Tool.PEN || t == Tool.HL || t == Tool.SHAPE || t == Tool.ERASER
+                  if (ok && pr != null && !tdMoved && now - tdT < 300 && pr.contains(e.x, e.y)) {
+                      val committed = commitCount > tdCommit
+                      if (lastTapT != 0L && now - lastTapT < 400 && hypot(e.x - lastTapX, e.y - lastTapY) < 40f * d) {
+                          if (committed) undo()
+                          if (lastTapCommitted) undo()
+                          lastTapT = 0L
+                          onPaperDouble?.invoke()
+                      } else {
+                          lastTapT = now; lastTapX = e.x; lastTapY = e.y; lastTapCommitted = committed
+                      }
+                  } else {
+                      lastTapT = 0L
+                  }
               }
 
               private fun cancelGesture() {
                   removeCallbacks(holdRun); removeCallbacks(longRun)
-                  gesture = 0; erActive = false; shapePts = null; selMode = 0; laserDown = false
+                  gesture = 0; erActive = false; shapePts = null; selMode = 0; laserDown = false; backMode = false
               }
 
               private fun commit(prev: List<Stroke>) {
@@ -1302,6 +1529,7 @@ jobs:
                   p.undo.add(Snap(prev, ArrayList(p.strokes)))
                   if (p.undo.size > 80) p.undo.removeAt(0)
                   p.redo.clear()
+                  commitCount++
                   onCommit?.invoke()
                   invalidate()
               }
@@ -1357,8 +1585,7 @@ jobs:
                   if (gesture != 1) return
                   gesture = 0
                   if (ok && cur.n >= 2) {
-                      val hl = tool == Tool.HL
-                      page.strokes.add(Stroke(if (hl) 1 else 0, penColor, if (hl) hlW else penW, cur.toArray()))
+                      page.strokes.add(Stroke(curKind(), penColor, curWidth(), cur.toArray()))
                       commit(before)
                   }
                   curPath = Path()
@@ -1408,7 +1635,7 @@ jobs:
                       }
                       MotionEvent.ACTION_UP -> {
                           if (gesture == 2 && hypot(e.x - sx0, e.y - sy0) > 6f * d) {
-                              page.strokes.add(Stroke(2, penColor, penW, makeShape(shape, sx0, sy0, e.x, e.y)))
+                              page.strokes.add(Stroke(2, penColor, curWidth(), makeShape(shape, sx0, sy0, e.x, e.y)))
                               commit(before)
                           }
                           gesture = 0; shapePts = null; invalidate()
@@ -1438,7 +1665,8 @@ jobs:
                           val changed = now.size != before.size || now.indices.any { now[it] !== before[it] }
                           if (changed) commit(before)
                           invalidate()
-                          onEraseDone?.invoke()
+                          // erasing with the pen back never changes the selected tool, so there is nothing to switch back
+                          if (!backMode) onEraseDone?.invoke()
                       }
                   }
               }
@@ -1827,6 +2055,7 @@ jobs:
           import android.content.res.ColorStateList
           import android.graphics.Color
           import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
           import android.view.Gravity
           import android.view.View
           import android.view.ViewGroup
@@ -1868,1956 +2097,4 @@ jobs:
 
               fun seg(c: Context, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit): LinearLayout {
                   val box = hrow(c)
-                  box.background = roundBg(C.PANEL_ITEM, c.dp(10f))
-                  box.setPadding(c.dpi(3), c.dpi(3), c.dpi(3), c.dpi(3))
-                  val views = ArrayList<TextView>()
-                  fun paint(sel: String) {
-                      for ((i, v) in views.withIndex()) {
-                          val on = options[i].first == sel
-                          v.background = if (on) roundBg(C.ACCENT, c.dp(8f)) else null
-                          v.setTextColor(if (on) Color.WHITE else C.ON_DARK)
-                      }
-                  }
-                  for ((key, label) in options) {
-                      val v = TextView(c).apply {
-                          text = label
-                          textSize = 12.5f
-                          gravity = Gravity.CENTER
-                          setPadding(c.dpi(10), c.dpi(7), c.dpi(10), c.dpi(7))
-                          setOnClickListener { paint(key); onPick(key) }
-                      }
-                      views.add(v)
-                      box.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                  }
-                  paint(current)
-                  return box
-              }
-
-              fun slider(c: Context, min: Int, max: Int, value: Int, onChange: (Int) -> Unit): SeekBar = SeekBar(c).apply {
-                  this.max = max - min
-                  progress = (value - min).coerceIn(0, max - min)
-                  progressTintList = ColorStateList.valueOf(C.ACCENT)
-                  thumbTintList = ColorStateList.valueOf(C.ACCENT)
-                  setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                      override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) onChange(p + min) }
-                      override fun onStartTrackingTouch(s: SeekBar?) {}
-                      override fun onStopTrackingTouch(s: SeekBar?) {}
-                  })
-              }
-
-              /** Slider with a live preview dot and value label. */
-              fun sizeRow(c: Context, p: Prefs, key: String, min: Int, max: Int, dotColor: Int): LinearLayout {
-                  val row = hrow(c)
-                  val dot = DotView(c, 1, dotColor, p.int(key).toFloat())
-                  val label = text(c, "${p.int(key)}", 12f, 0xFF8A94A8.toInt()).apply { gravity = Gravity.END }
-                  row.addView(dot, lpW(c, 38, 38))
-                  row.addView(slider(c, min, max, p.int(key)) { v ->
-                      p.set(key, v)
-                      dot.value = v.toFloat(); dot.invalidate()
-                      label.text = "$v"
-                  }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                  row.addView(label, lpW(c, 30, ViewGroup.LayoutParams.WRAP_CONTENT))
-                  return row
-              }
-
-              fun switchRow(c: Context, label: String, on: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
-                  val row = hrow(c)
-                  row.addView(text(c, label, 13f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                  val sw = Switch(c).apply {
-                      isChecked = on
-                      thumbTintList = ColorStateList.valueOf(Color.WHITE)
-                      trackTintList = ColorStateList(
-                          arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                          intArrayOf(C.ACCENT, 0xFF59627A.toInt())
-                      )
-                      setOnCheckedChangeListener { _, v -> onChange(v) }
-                  }
-                  row.addView(sw)
-                  return row
-              }
-
-              fun swatch(c: Context, color: Int, selected: Boolean, size: Int = 28): View = View(c).apply {
-                  background = roundBg(color, c.dp(size / 2f), if (selected) C.ACCENT else 0x44FFFFFF, c.dp(if (selected) 2.5f else 1f))
-                  layoutParams = lpW(c, size, size, 0f, 3)
-              }
-
-              fun pill(c: Context, label: String, accent: Boolean = false, onClick: () -> Unit): TextView = TextView(c).apply {
-                  text = label
-                  textSize = 13f
-                  gravity = Gravity.CENTER
-                  typeface = Typeface.DEFAULT_BOLD
-                  setTextColor(Color.WHITE)
-                  background = roundBg(if (accent) C.ACCENT else C.PANEL_ITEM, c.dp(10f))
-                  setPadding(c.dpi(12), c.dpi(9), c.dpi(12), c.dpi(9))
-                  setOnClickListener { onClick() }
-              }
-
-              fun iconBtn(c: Context, ic: Ic, tint: Int = C.ON_DARK, size: Int = 38, onClick: () -> Unit): IconView =
-                  IconView(c, ic, tint, 2f, 0.56f).apply {
-                      background = roundBg(C.PANEL_ITEM, c.dp(10f))
-                      layoutParams = lpW(c, size, size, 0f, 2)
-                      setOnClickListener { onClick() }
-                  }
-          }
-          EOF
-      - name: File app/src/main/java/com/example/screenpen/Timer.kt
-        run: |
-          mkdir -p ScreenPen && cd ScreenPen
-          mkdir -p app/src/main/java/com/example/screenpen
-          cat > app/src/main/java/com/example/screenpen/Timer.kt <<'EOF'
-          package com.example.screenpen
-
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.Typeface
-          import android.media.RingtoneManager
-          import android.os.Handler
-          import android.os.Looper
-          import android.os.SystemClock
-          import android.os.VibrationEffect
-          import android.os.Vibrator
-          import android.view.Gravity
-          import android.view.View
-          import android.view.ViewGroup
-          import android.view.WindowManager
-          import android.widget.FrameLayout
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
-
-          class TimerOverlay(private val svc: OverlayService) {
-
-              private val p = Prefs.get(svc)
-              private val wm = svc.wm
-              private val h = Handler(Looper.getMainLooper())
-
-              private var root: LinearLayout? = null
-              private var tv: TextView? = null
-              private var nextBtn: IconView? = null
-              private var resetBtn: IconView? = null
-              private var lp: WindowManager.LayoutParams? = null
-
-              private var state = 0 // 0 idle, 1 running, 2 paused
-              private var acc = 0L
-              private var startAt = 0L
-              private var q = 1
-              private var alerted = false
-
-              private val tick = object : Runnable {
-                  override fun run() {
-                      render()
-                      if (state == 1) h.postDelayed(this, 100)
-                  }
-              }
-
-              val visible: Boolean get() = root != null
-
-              fun toggle() { if (visible) hide() else show() }
-
-              fun show() {
-                  if (root != null) return
-                  val c = svc
-                  val r = LinearLayout(c).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                  }
-                  val t = TextView(c).apply {
-                      typeface = Typeface.DEFAULT_BOLD
-                      fontFeatureSettings = "tnum"
-                      gravity = Gravity.CENTER
-                      includeFontPadding = false
-                  }
-                  val rb = IconView(c, Ic.RESET, Color.WHITE, 2f, 0.6f).apply {
-                      setOnClickListener { pulse(this); reset(false) }
-                  }
-                  val nb = IconView(c, Ic.NEXT, Color.WHITE, 2f, 0.62f).apply {
-                      setOnClickListener { pulse(this); next() }
-                  }
-                  r.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                  r.addView(rb, LinearLayout.LayoutParams(c.dpi(28), c.dpi(30)))
-                  r.addView(nb, LinearLayout.LayoutParams(c.dpi(28), c.dpi(30)))
-                  root = r; tv = t; nextBtn = nb; resetBtn = rb
-
-                  val params = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                      PixelFormat.TRANSLUCENT
-                  ).apply {
-                      gravity = Gravity.TOP or Gravity.START
-                      x = c.dpi(p.int(K.TM_X)); y = c.dpi(p.int(K.TM_Y))
-                  }
-                  lp = params
-                  wm.addView(r, params)
-                  svc.attachDrag(r, params, r, { tap() }, { openPanel() }) {
-                      p.set(K.TM_X, (params.x / c.resources.displayMetrics.density).toInt())
-                      p.set(K.TM_Y, (params.y / c.resources.displayMetrics.density).toInt())
-                  }
-                  p.set(K.TM_ON, true)
-                  applyStyle()
-                  if (state == 1) h.post(tick)
-              }
-
-              fun hide() {
-                  h.removeCallbacks(tick)
-                  root?.let { runCatching { wm.removeView(it) } }
-                  root = null; tv = null; nextBtn = null; resetBtn = null; lp = null
-                  p.set(K.TM_ON, false)
-                  // timer keeps its state but a hidden timer should not keep running
-                  if (state == 1) { acc = elapsed(); state = 2 }
-              }
-
-              fun destroy() {
-                  h.removeCallbacks(tick)
-                  root?.let { runCatching { wm.removeView(it) } }
-                  root = null
-              }
-
-              fun applyStyle() {
-                  val r = root ?: return
-                  val t = tv ?: return
-                  val c = svc
-                  r.background = PillDrawable(withAlpha(p.int(K.TM_BG), p.int(K.TM_ALPHA) * 255 / 100), p.int(K.TM_ROUND))
-                  val logOn = p.bool(K.TM_LOG)
-                  val resetOn = p.bool(K.TM_SHOW_RESET)
-                  nextBtn?.visibility = if (logOn) View.VISIBLE else View.GONE
-                  resetBtn?.visibility = if (resetOn) View.VISIBLE else View.GONE
-                  val size = p.int(K.TM_SIZE).toFloat()
-                  val k = size / 15f // the whole bubble grows or shrinks together with the time
-                  val padX = (c.dp(10f) * k).toInt()
-                  val padY = (c.dp(4f) * k).toInt()
-                  r.setPadding(padX, padY, if (logOn || resetOn) (c.dp(3f) * k).toInt() else padX, padY)
-                  for (b in listOf(resetBtn, nextBtn)) b?.layoutParams = LinearLayout.LayoutParams((c.dp(28f) * k).toInt(), (c.dp(30f) * k).toInt())
-                  t.textSize = size
-                  val sample = when (p.str(K.TM_FMT)) { "hms" -> "00:00:00"; "mst" -> "00:00.0"; "s" -> "000"; else -> "00:00" }
-                  val pp = android.graphics.Paint(t.paint)
-                  pp.textSize = t.textSize
-                  t.minWidth = pp.measureText(sample).toInt() + 2
-                  render()
-              }
-
-              private fun elapsed(): Long = if (state == 1) acc + (SystemClock.elapsedRealtime() - startAt) else acc
-
-              private fun target(): Long = p.int(K.TM_SEC) * 1000L
-
-              private fun isDown() = p.str(K.TM_MODE) == "down"
-
-              private fun render() {
-                  val t = tv ?: return
-                  val f = p.str(K.TM_FMT)
-                  val el = elapsed()
-                  var col = p.int(K.TM_TEXT)
-                  val text: String
-                  if (isDown()) {
-                      val tg = target()
-                      val rem = tg - el
-                      if (rem > 0) {
-                          val g = if (f == "mst") 100L else 1000L
-                          text = fmtTime(((rem + g - 1) / g) * g, f)
-                          if (rem <= p.int(K.TM_WARN_AT) * 1000L) col = p.int(K.TM_WARN)
-                      } else {
-                          if (state == 1 && !alerted) { alerted = true; alert() }
-                          col = p.int(K.TM_OVER)
-                          if (p.bool(K.TM_OVERTIME)) {
-                              text = "+" + fmtTime(el - tg, f)
-                          } else {
-                              text = fmtTime(0, f)
-                              if (state == 1) { acc = tg; state = 2 }
-                          }
-                      }
-                  } else {
-                      text = fmtTime(el, f)
-                  }
-                  t.text = text
-                  t.setTextColor(col)
-              }
-
-              private fun alert() {
-                  val mode = p.str(K.TM_ALERT)
-                  if (mode == "vib" || mode == "both") {
-                      runCatching {
-                          val v = svc.getSystemService(android.content.Context.VIBRATOR_SERVICE) as Vibrator
-                          v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 220, 120, 220, 120, 420), -1))
-                      }
-                  }
-                  if (mode == "snd" || mode == "both") {
-                      runCatching {
-                          RingtoneManager.getRingtone(svc, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)).play()
-                      }
-                  }
-              }
-
-              private fun start() {
-                  state = 1; startAt = SystemClock.elapsedRealtime()
-                  h.removeCallbacks(tick); h.post(tick)
-              }
-
-              private fun pause() { acc = elapsed(); state = 2; render() }
-
-              private fun pulse(v: View) = Fx.pulse(v, p.bool(K.TM_FX), p.bool(K.TM_VIB), p.int(K.TM_VIB_STR), p.int(K.TM_ROUND))
-
-              private fun tap() {
-                  root?.let { pulse(it) }
-                  when (state) {
-                      0 -> { acc = 0; alerted = false; start() }
-                      1 -> pause()
-                      else -> {
-                          if (isDown() && !p.bool(K.TM_OVERTIME) && acc >= target()) { acc = 0; alerted = false }
-                          start()
-                      }
-                  }
-                  refreshPanelIfAny()
-              }
-
-              fun reset(newSession: Boolean) {
-                  h.removeCallbacks(tick)
-                  state = 0; acc = 0; alerted = false
-                  if (newSession) q = 1
-                  render()
-              }
-
-              fun next() {
-                  val el = elapsed()
-                  if (state != 0 && el > 0) {
-                      Store.addLog(svc, q, el, if (isDown()) target() else 0L)
-                      Toast.makeText(svc, "Question $q  ·  ${fmtTime(el, "ms")} saved", Toast.LENGTH_SHORT).show()
-                      q++
-                  }
-                  // back to the start value and stopped: the user starts the next question himself
-                  reset(false)
-              }
-
-              // ------------------------------------------------------------------ panel
-              private var refresh: (() -> Unit)? = null
-
-              private fun refreshPanelIfAny() { refresh?.invoke() }
-
-              private fun openPanel() {
-                  val r = root ?: return
-                  val c = svc.tc
-                  val holder = FrameLayout(c)
-                  holder.minimumWidth = c.dpi(270)
-
-                  fun build(): View {
-                      val col = PUi.vcol(c)
-                      col.addView(PUi.title(c, "MODE"))
-                      col.addView(PUi.seg(c, listOf("down" to "Countdown", "up" to "Stopwatch"), p.str(K.TM_MODE)) {
-                          p.set(K.TM_MODE, it); reset(false); refresh?.invoke()
-                      })
-                      if (isDown()) {
-                          col.addView(PUi.title(c, "TIME PER QUESTION"))
-                          val sec = p.int(K.TM_SEC)
-                          val row = PUi.hrow(c)
-                          row.gravity = Gravity.CENTER
-                          fun stepper(value: Int, label: String, step: Int, onNew: (Int) -> Unit) {
-                              row.addView(PUi.iconBtn(c, Ic.MINUS) { onNew(value - step) })
-                              val tvv = PUi.text(c, String.format("%02d", value), 20f).apply {
-                                  gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-                              }
-                              row.addView(tvv, PUi.lpW(c, 40, ViewGroup.LayoutParams.WRAP_CONTENT))
-                              row.addView(PUi.iconBtn(c, Ic.PLUS) { onNew(value + step) })
-                              row.addView(PUi.text(c, label, 11f, 0xFF8A94A8.toInt()), PUi.lpW(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
-                          }
-                          val m = sec / 60
-                          val s = sec % 60
-                          stepper(m, "min", 1) { nv -> p.set(K.TM_SEC, (nv.coerceIn(0, 180) * 60 + s).coerceAtLeast(5)); refresh?.invoke() }
-                          row.addView(View(c), PUi.lpW(c, 8, 1))
-                          stepper(s, "sec", 5) { nv -> p.set(K.TM_SEC, (m * 60 + nv.coerceIn(0, 55)).coerceAtLeast(5)); refresh?.invoke() }
-                          col.addView(row)
-                          val chips = PUi.hrow(c)
-                          for (ps in p.presets().take(5)) {
-                              chips.addView(PUi.pill(c, fmtTime(ps * 1000L, "ms"), ps == sec) {
-                                  p.set(K.TM_SEC, ps); reset(false); refresh?.invoke()
-                              }, PUi.lpW(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 2))
-                          }
-                          col.addView(PUi.hrow(c).apply { setPadding(0, c.dpi(8), 0, 0); addView(chips) })
-                      }
-                      col.addView(PUi.title(c, "CONTROLS"))
-                      val b = PUi.hrow(c)
-                      val running = state == 1
-                      b.addView(PUi.pill(c, if (running) "Pause" else "Start", true) { tap(); refresh?.invoke() }, PUi.lpW(c, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2))
-                      b.addView(PUi.pill(c, "Reset") { reset(false); refresh?.invoke() }, PUi.lpW(c, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2))
-                      col.addView(b)
-                      if (p.bool(K.TM_LOG)) {
-                          val b2 = PUi.hrow(c)
-                          b2.addView(PUi.pill(c, "Next question  ›") { next(); refresh?.invoke() }, PUi.lpW(c, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2))
-                          b2.addView(PUi.pill(c, "New session") { reset(true); refresh?.invoke() }, PUi.lpW(c, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2))
-                          col.addView(b2)
-                          col.addView(PUi.text(c, "Next question: question $q", 11f, 0xFF8A94A8.toInt()).apply { setPadding(0, c.dpi(6), 0, 0) })
-                      }
-                      return col
-                  }
-                  refresh = { holder.removeAllViews(); holder.addView(build()) }
-                  holder.addView(build())
-                  svc.showPanel(r, holder) { refresh = null }
-              }
-          }
-          EOF
-      - name: File app/src/main/java/com/example/screenpen/Pages.kt
-        run: |
-          mkdir -p ScreenPen && cd ScreenPen
-          mkdir -p app/src/main/java/com/example/screenpen
-          cat > app/src/main/java/com/example/screenpen/Pages.kt <<'EOF'
-          package com.example.screenpen
-
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.Typeface
-          import android.view.Gravity
-          import android.view.View
-          import android.view.ViewGroup
-          import android.view.WindowManager
-          import android.widget.LinearLayout
-          import android.widget.TextView
-
-          /** Small floating page bar: previous, new, delete, next, with the page number below. No background. */
-          class PagesOverlay(private val svc: OverlayService) {
-
-              private val p = Prefs.get(svc)
-              private val wm = svc.wm
-              private var root: LinearLayout? = null
-              private var label: TextView? = null
-              private var prev: IconView? = null
-              private var next: IconView? = null
-              private var btns: List<IconView> = emptyList()
-
-              val visible: Boolean get() = root != null
-
-              fun toggle() { if (visible) hide() else show() }
-
-              private fun button(ic: Ic, tint: Int, size: Int, click: () -> Unit): IconView {
-                  val v = IconView(svc, ic, tint, 2.2f, 0.62f)
-                  v.layoutParams = LinearLayout.LayoutParams(size, size)
-                  v.setOnClickListener { click(); refresh() }
-                  Fx.attach(v, p.bool(K.TB_FX), p.bool(K.TB_VIB), p.int(K.TB_VIB_STR))
-                  return v
-              }
-
-              fun show() {
-                  if (root != null) return
-                  val c = svc
-                  val cell = c.dpi(34)
-                  val r = LinearLayout(c).apply {
-                      orientation = LinearLayout.VERTICAL
-                      gravity = Gravity.CENTER_HORIZONTAL
-                      setPadding(c.dpi(6), c.dpi(4), c.dpi(6), c.dpi(4))
-                  }
-                  val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-                  val pv = button(Ic.BACK, Color.WHITE, cell) { svc.changePage(-1) }
-                  val add = button(Ic.PLUS, Color.WHITE, cell) { svc.addPage() }
-                  val del = button(Ic.TRASH, 0xFFFF7A7A.toInt(), cell) { svc.deletePage() }
-                  val nx = button(Ic.CHEV_R, Color.WHITE, cell) { svc.changePage(1) }
-                  row.addView(pv); row.addView(add); row.addView(del); row.addView(nx)
-                  val t = TextView(c).apply {
-                      textSize = 12.5f
-                      typeface = Typeface.DEFAULT_BOLD
-                      setTextColor(Color.WHITE)
-                      setShadowLayer(c.dp(3.5f), 0f, 0f, 0xFF000000.toInt())
-                      gravity = Gravity.CENTER
-                      setPadding(0, 0, 0, c.dpi(2))
-                  }
-                  r.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                  r.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                  root = r; label = t; prev = pv; next = nx
-                  btns = listOf(pv, add, del, nx)
-
-                  val params = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                      PixelFormat.TRANSLUCENT
-                  ).apply {
-                      gravity = Gravity.TOP or Gravity.START
-                      x = c.dpi(p.int(K.PG_X)); y = c.dpi(p.int(K.PG_Y))
-                  }
-                  wm.addView(r, params)
-                  // drag it by the page number or by the gaps between the icons
-                  svc.attachDrag(r, params, r, {}, null) {
-                      val d = c.resources.displayMetrics.density
-                      p.set(K.PG_X, (params.x / d).toInt())
-                      p.set(K.PG_Y, (params.y / d).toInt())
-                  }
-                  applyStyle()
-                  refresh()
-              }
-
-              /** Black outline on or off, and an optional coloured background of adjustable darkness. */
-              fun applyStyle() {
-                  val r = root ?: return
-                  val outline = if (p.bool(K.PG_OUTLINE)) 0xDD000000.toInt() else 0
-                  for (b in btns) { b.outline = outline; b.invalidate() }
-                  label?.setShadowLayer(if (outline != 0) svc.dp(3.5f) else 0f, 0f, 0f, 0xFF000000.toInt())
-                  val a = p.int(K.PG_BG_ALPHA)
-                  r.background = if (a > 0) roundBg(withAlpha(p.int(K.PG_BG), a * 255 / 100), svc.dp(14f)) else null
-              }
-
-              fun refresh() {
-                  val i = svc.pageNumber()
-                  val n = svc.pageTotal()
-                  label?.text = "$i / $n"
-                  prev?.alpha = if (i > 1) 1f else 0.35f
-                  next?.alpha = if (i < n) 1f else 0.35f
-              }
-
-              fun hide() {
-                  root?.let { runCatching { wm.removeView(it) } }
-                  root = null; label = null; prev = null; next = null; btns = emptyList()
-              }
-
-              fun destroy() = hide()
-          }
-          EOF
-      - name: File app/src/main/java/com/example/screenpen/OverlayService.kt
-        run: |
-          mkdir -p ScreenPen && cd ScreenPen
-          mkdir -p app/src/main/java/com/example/screenpen
-          cat > app/src/main/java/com/example/screenpen/OverlayService.kt <<'EOF'
-          package com.example.screenpen
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.content.SharedPreferences
-          import android.content.pm.ServiceInfo
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.Point
-          import android.graphics.drawable.Icon
-          import android.os.Build
-          import android.os.Handler
-          import android.os.IBinder
-          import android.os.Looper
-          import android.view.ContextThemeWrapper
-          import android.view.Gravity
-          import android.view.MotionEvent
-          import android.view.View
-          import android.view.ViewConfiguration
-          import android.view.ViewGroup
-          import android.view.WindowManager
-          import android.widget.FrameLayout
-          import android.widget.LinearLayout
-          import android.widget.Toast
-          import kotlin.math.abs
-          import kotlin.math.max
-
-          class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
-
-              companion object {
-                  const val ACTION_STOP = "com.example.screenpen.STOP"
-                  private const val CHANNEL_ID = "screen_pen"
-                  @Volatile var running = false
-              }
-
-              lateinit var wm: WindowManager
-              lateinit var tc: Context
-              private lateinit var p: Prefs
-              private lateinit var doc: Doc
-              private val handler = Handler(Looper.getMainLooper())
-
-              private var dv: DrawView? = null
-              private lateinit var drawParams: WindowManager.LayoutParams
-              private var bar: LinearLayout? = null
-              private lateinit var barParams: WindowManager.LayoutParams
-              private var timer: TimerOverlay? = null
-              private var pagesBar: PagesOverlay? = null
-
-              private var interact = true // starts as the arrow; the user picks the pen first
-              private var hidden = false
-              private var collapsed = false
-              private var orient = "h"
-              private var lastTool = DrawView.Tool.PEN
-              private var undoView: View? = null
-              private var animateIn = true
-              private var handleOffX = 0
-              private var handleOffY = 0
-              private var hxPx = 0 // where the three-line handle sits on screen; the bar is always placed around it
-              private var hyPx = 0
-              private var redoView: View? = null
-
-              private var panelRoot: FrameLayout? = null
-              private var panelDismiss: (() -> Unit)? = null
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  if (intent?.action == ACTION_STOP) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  if (!running) {
-                      startAsForeground()
-                      setup()
-                      running = true
-                  }
-                  return START_NOT_STICKY
-              }
-
-              private fun startAsForeground() {
-                  val nm = getSystemService(NotificationManager::class.java)
-                  nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Penta", NotificationManager.IMPORTANCE_LOW))
-                  val stop = PendingIntent.getService(
-                      this, 0, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
-                  )
-                  val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-                  val n = Notification.Builder(this, CHANNEL_ID)
-                      .setContentTitle("Penta is on")
-                      .setContentText("Tap to open settings")
-                      .setSmallIcon(android.R.drawable.ic_menu_edit)
-                      .setContentIntent(open)
-                      .setOngoing(true)
-                      .addAction(
-                          Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_delete), "Stop", stop).build()
-                      )
-                      .build()
-                  if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                  else startForeground(1, n)
-              }
-
-              // ------------------------------------------------------------------ setup
-              private fun setup() {
-                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                  tc = ContextThemeWrapper(this, android.R.style.Theme_Material)
-                  p = Prefs.get(this)
-                  doc = if (p.bool(K.AUTOSAVE)) Store.load(this) else Doc()
-                  orient = if (p.str(K.START_ORIENT) == "last") p.str(K.LAST_ORIENT) else p.str(K.START_ORIENT)
-
-                  val v = DrawView(this)
-                  v.doc = doc
-                  v.onCommit = { scheduleSave(); handler.post { refreshUndo() } }
-                  v.onEraseDone = { if (p.bool(K.ER_AUTO)) handler.post { setTool(lastTool) } }
-                  dv = v
-                  applyDraw()
-                  drawParams = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                      PixelFormat.TRANSLUCENT
-                  )
-                  wm.addView(v, drawParams)
-
-                  timer = TimerOverlay(this)
-                  pagesBar = PagesOverlay(this)
-                  if (p.bool(K.TM_ON)) timer?.show()
-
-                  val b = LinearLayout(this)
-                  bar = b
-                  barParams = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                      PixelFormat.TRANSLUCENT
-                  ).apply {
-                      gravity = Gravity.TOP or Gravity.START
-                      x = 0; y = 0
-                  }
-                  hxPx = dpi(p.int(K.TB_X)); hyPx = dpi(p.int(K.TB_Y))
-                  rebuildBar()
-                  wm.addView(b, barParams)
-                  p.sp.registerOnSharedPreferenceChangeListener(this)
-              }
-
-              private fun applyDraw() {
-                  val v = dv ?: return
-                  v.penColor = p.int(K.PEN_COLOR)
-                  v.penW = dp(p.int(K.PEN_W).toFloat())
-                  v.hlW = dp(p.int(K.HL_W).toFloat())
-                  v.erArea = p.str(K.ER_TYPE) == "area"
-                  v.erW = dp(p.int(K.ER_W).toFloat())
-                  v.straighten = p.bool(K.STRAIGHT)
-                  v.palm = p.str(K.PALM)
-              }
-
-              override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
-                  if (dv == null || key == null) return
-                  when (key) {
-                      K.PEN_COLOR, K.PEN_W -> { applyDraw(); rebuildSoon(0) }
-                      K.HL_W, K.ER_TYPE, K.ER_W, K.STRAIGHT, K.PALM -> applyDraw()
-                      K.TB_ITEMS, K.TB_SIZE, K.TB_ALPHA, K.TB_COLOR, K.TB_DIR, K.TB_FX, K.TB_VIB, K.TB_VIB_STR -> rebuildSoon(0)
-                      K.PG_OUTLINE, K.PG_BG, K.PG_BG_ALPHA -> pagesBar?.applyStyle()
-                      else -> if (key.startsWith("tm") && key != K.TM_X && key != K.TM_Y && key != K.TM_ON) timer?.applyStyle()
-                  }
-              }
-
-              // ------------------------------------------------------------------ helpers
-              fun screen(): Point {
-                  val pt = Point()
-                  @Suppress("DEPRECATION")
-                  wm.defaultDisplay.getRealSize(pt)
-                  return pt
-              }
-
-              fun attachDrag(
-                  v: View, lp: WindowManager.LayoutParams, root: View,
-                  onTap: () -> Unit, onLong: (() -> Unit)?, onDone: () -> Unit
-              ) {
-                  val slop = ViewConfiguration.get(this).scaledTouchSlop
-                  var dx = 0f; var dy = 0f; var sx = 0; var sy = 0
-                  var moved = false; var longFired = false
-                  val longRun = Runnable { longFired = true; onLong?.invoke() }
-                  v.setOnTouchListener { _, e ->
-                      when (e.actionMasked) {
-                          MotionEvent.ACTION_DOWN -> {
-                              dx = e.rawX; dy = e.rawY; sx = lp.x; sy = lp.y
-                              moved = false; longFired = false
-                              if (onLong != null) handler.postDelayed(longRun, 450)
-                          }
-                          MotionEvent.ACTION_MOVE -> {
-                              if (!moved && (abs(e.rawX - dx) > slop || abs(e.rawY - dy) > slop)) {
-                                  moved = true; handler.removeCallbacks(longRun)
-                              }
-                              if (moved) {
-                                  val s = screen()
-                                  lp.x = (sx + (e.rawX - dx).toInt()).coerceIn(0, max(0, s.x - root.width))
-                                  lp.y = (sy + (e.rawY - dy).toInt()).coerceIn(0, max(0, s.y - root.height))
-                                  runCatching { wm.updateViewLayout(root, lp) }
-                              }
-                          }
-                          MotionEvent.ACTION_UP -> {
-                              handler.removeCallbacks(longRun)
-                              if (moved) onDone() else if (!longFired) onTap()
-                          }
-                          MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(longRun)
-                      }
-                      true
-                  }
-              }
-
-              private val saveRun = Runnable { if (p.bool(K.AUTOSAVE)) Store.saveAsync(this, doc) }
-              private fun scheduleSave() {
-                  handler.removeCallbacks(saveRun)
-                  handler.postDelayed(saveRun, 1500)
-              }
-
-              private fun updateTouchMode() {
-                  val v = dv ?: return
-                  val off = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                  drawParams.flags = if (interact || hidden) drawParams.flags or off else drawParams.flags and off.inv()
-                  runCatching { wm.updateViewLayout(v, drawParams) }
-              }
-
-              private fun setTool(t: DrawView.Tool) {
-                  val v = dv ?: return
-                  v.tool = t
-                  if (t != DrawView.Tool.ERASER) lastTool = t
-                  interact = false
-                  if (hidden) { hidden = false; v.hidden = false }
-                  updateTouchMode()
-                  rebuildSoon()
-              }
-
-              private fun refreshUndo() {
-                  val v = dv ?: return
-                  undoView?.alpha = if (v.hasUndo) 1f else 0.35f
-                  redoView?.alpha = if (v.hasRedo) 1f else 0.35f
-              }
-
-              private fun savePos() {
-                  val d = resources.displayMetrics.density
-                  hxPx = barParams.x + handleOffX
-                  hyPx = barParams.y + handleOffY
-                  p.set(K.TB_X, (hxPx / d).toInt())
-                  p.set(K.TB_Y, (hyPx / d).toInt())
-              }
-
-              // ------------------------------------------------------------------ toolbar
-              private val rebuildRun = Runnable { rebuildBar() }
-
-              private fun rebuildSoon(delay: Long = 120) {
-                  handler.removeCallbacks(rebuildRun)
-                  handler.postDelayed(rebuildRun, delay)
-              }
-
-              private fun rebuildBar() {
-                  val b = bar ?: return
-                  val v = dv ?: return
-                  b.removeAllViews()
-                  undoView = null; redoView = null
-                  val cell = dpi(p.int(K.TB_SIZE))
-                  val pad = dpi(3)
-                  val horizontal = orient == "h"
-                  val up = p.str(K.TB_DIR) == "up"
-                  b.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                  b.gravity = Gravity.CENTER
-                  b.background = roundBg(withAlpha(p.int(K.TB_COLOR), p.int(K.TB_ALPHA) * 255 / 100), dp(22f))
-                  b.setPadding(pad, pad, pad, pad)
-
-                  val fx = p.bool(K.TB_FX)
-                  val vib = p.bool(K.TB_VIB)
-                  val str = p.int(K.TB_VIB_STR)
-                  val views = ArrayList<View>()
-
-                  val handle = IconView(this, Ic.MENU, 0xFFB4BDD0.toInt(), 2.1f, 0.62f)
-                  val hw = if (horizontal) (cell * 0.78f).toInt() else cell
-                  val hh = if (horizontal) cell else (cell * 0.78f).toInt()
-                  handle.layoutParams = LinearLayout.LayoutParams(hw, hh)
-                  attachDrag(handle, barParams, b, {
-                      handler.post { collapsed = !collapsed; if (!collapsed) animateIn = true; rebuildBar() }
-                  }, null) { savePos() }
-                  views.add(handle)
-
-                  if (!collapsed) {
-                      val tool = v.tool
-                      fun on(t: DrawView.Tool) = tool == t && !interact
-
-                      fun add(view: View, click: (View) -> Unit, long: ((View) -> Unit)? = null) {
-                          view.layoutParams = LinearLayout.LayoutParams(cell, cell)
-                          view.setOnClickListener { click(view) }
-                          if (long != null) view.setOnLongClickListener { long(view); true }
-                          Fx.attach(view, fx, vib, str)
-                          views.add(view)
-                      }
-
-                      fun icon(ic: Ic, active: Boolean, tint: Int = C.ON_DARK): IconView =
-                          IconView(this, ic, if (active) 0xFFFFFFFF.toInt() else tint, 1.9f, 0.56f).also {
-                              if (active) it.background = roundBg(withAlpha(C.ACCENT, 190), dp(13f), C.ACCENT, dp(1.5f))
-                          }
-
-                      // fixed: pen, eraser, undo. Pen shows an arrow while touches go to the app below;
-                      // tap the pen again to switch between writing and the arrow.
-                      add(
-                          if (interact) icon(Ic.CURSOR, false, 0xFFFFB020.toInt()) else icon(Ic.PEN, on(DrawView.Tool.PEN)),
-                          {
-                              if (dv?.tool == DrawView.Tool.PEN && !interact) {
-                                  interact = true; updateTouchMode(); rebuildSoon()
-                              } else setTool(DrawView.Tool.PEN)
-                          },
-                          { penPanel(it) }
-                      )
-                      add(icon(Ic.ERASER, on(DrawView.Tool.ERASER)), { setTool(DrawView.Tool.ERASER) }, { eraserPanel(it) })
-                      val u = icon(Ic.UNDO, false)
-                      undoView = u
-                      add(u, { dv?.undo() })
-
-                      for (item in p.enabledItems()) {
-                          when (item.id) {
-                              "redo" -> { val r = icon(Ic.REDO, false); redoView = r; add(r, { dv?.redo() }) }
-                              "color" -> add(DotView(this, 0, p.int(K.PEN_COLOR)), { penPanel(it) })
-                              "size" -> add(DotView(this, 1, C.ON_DARK, p.int(K.PEN_W).toFloat()), { sizePanel(it, K.PEN_W, 1, 30, p.int(K.PEN_COLOR)) })
-                              "hl" -> add(icon(Ic.HL, on(DrawView.Tool.HL)), { setTool(DrawView.Tool.HL) }, { sizePanel(it, K.HL_W, 8, 60, p.int(K.PEN_COLOR)) })
-                              "shapes" -> add(icon(Ic.SHAPES, on(DrawView.Tool.SHAPE)), { shapesPanel(it) })
-                              "select" -> add(icon(Ic.SELECT, on(DrawView.Tool.SELECT)), { setTool(DrawView.Tool.SELECT) })
-                              "laser" -> add(icon(Ic.LASER, on(DrawView.Tool.LASER)), { setTool(DrawView.Tool.LASER) })
-                              "eye" -> add(icon(if (hidden) Ic.EYE_OFF else Ic.EYE, hidden), {
-                                  hidden = !hidden; dv?.hidden = hidden; updateTouchMode(); rebuildSoon()
-                              })
-                              "orient" -> add(icon(Ic.ORIENT, false), {
-                                  orient = if (orient == "h") "v" else "h"
-                                  p.set(K.LAST_ORIENT, orient)
-                                  rebuildSoon()
-                              })
-                              "pages" -> add(icon(Ic.PAGES, pagesBar?.visible == true), {
-                                  pagesBar?.toggle(); rebuildSoon()
-                              }, { pagesPanel(it) })
-                              "timer" -> add(icon(Ic.TIMER, timer?.visible == true), {
-                                  timer?.toggle(); rebuildSoon()
-                              }, { timerPanel(it) })
-                              "save" -> add(icon(Ic.SAVE, false), { saveImage() })
-                              "clear" -> add(icon(Ic.TRASH, false), { dv?.clearPage() })
-                              "close" -> add(icon(Ic.CLOSE, false, 0xFFFF6B6B.toInt()), { stopSelf() })
-                          }
-                      }
-                  }
-                  // "up": the handle sits at the far end and the buttons open towards the start
-                  if (up) views.reverse()
-                  for (x in views) b.addView(x)
-                  refreshUndo()
-
-                  // ---- placement: the window is computed around the handle, so the handle never jumps
-                  var sumW = 0; var sumH = 0; var maxW = 0; var maxH = 0
-                  for (x in views) {
-                      val l = x.layoutParams
-                      sumW += l.width; sumH += l.height
-                      maxW = max(maxW, l.width); maxH = max(maxH, l.height)
-                  }
-                  val winW = if (horizontal) sumW + 2 * pad else maxW + 2 * pad
-                  val winH = if (horizontal) maxH + 2 * pad else sumH + 2 * pad
-                  var before = 0
-                  for (x in views) {
-                      if (x === handle) break
-                      before += if (horizontal) x.layoutParams.width else x.layoutParams.height
-                  }
-                  handleOffX = pad + if (horizontal) before else (winW - 2 * pad - hw) / 2
-                  handleOffY = pad + if (horizontal) (winH - 2 * pad - hh) / 2 else before
-                  val sz = screen()
-                  barParams.x = (hxPx - handleOffX).coerceIn(0, max(0, sz.x - winW))
-                  barParams.y = (hyPx - handleOffY).coerceIn(0, max(0, sz.y - winH))
-                  hxPx = barParams.x + handleOffX
-                  hyPx = barParams.y + handleOffY
-                  if (b.isAttachedToWindow) runCatching { wm.updateViewLayout(b, barParams) }
-
-                  // ---- gentle staggered entrance when the buttons open
-                  if (animateIn) {
-                      animateIn = false
-                      val shift = dp(12f) * (if (up) 1f else -1f)
-                      var i = 0
-                      for (x in views) {
-                          if (x === handle) continue
-                          x.alpha = 0f
-                          x.scaleX = 0.82f; x.scaleY = 0.82f
-                          if (horizontal) x.translationX = shift else x.translationY = shift
-                          val delay = (i * 32L).coerceAtMost(320L)
-                          i++
-                          b.post {
-                              x.animate().alpha(if (x === undoView) (if (dv?.hasUndo == true) 1f else 0.35f) else if (x === redoView) (if (dv?.hasRedo == true) 1f else 0.35f) else 1f)
-                                  .scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
-                                  .setStartDelay(delay).setDuration(210)
-                                  .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
-                          }
-                      }
-                  }
-              }
-
-              private fun saveImage() {
-                  val bmp = dv?.renderBitmap() ?: return
-                  Thread {
-                      val ok = Store.exportPng(this, bmp)
-                      handler.post {
-                          Toast.makeText(this, if (ok) "Saved to Pictures/Penta" else "Could not save image", Toast.LENGTH_SHORT).show()
-                      }
-                  }.start()
-              }
-
-              // ------------------------------------------------------------------ panels
-              fun dismissPanel() {
-                  panelRoot?.let { runCatching { wm.removeView(it) } }
-                  panelRoot = null
-                  val cb = panelDismiss
-                  panelDismiss = null
-                  cb?.invoke()
-              }
-
-              fun showPanel(anchor: View, content: View, onDismiss: () -> Unit = {}) {
-                  dismissPanel()
-                  val scrim = object : FrameLayout(this) {
-                      override fun onTouchEvent(e: MotionEvent): Boolean {
-                          if (e.actionMasked == MotionEvent.ACTION_DOWN) dismissPanel()
-                          return true
-                      }
-                  }
-                  val card = FrameLayout(tc).apply {
-                      background = roundBg(C.PANEL, dp(18f))
-                      setPadding(dpi(14), dpi(4), dpi(14), dpi(14))
-                      isClickable = true
-                      addView(content)
-                  }
-                  val cardLp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                  scrim.addView(card, cardLp)
-
-                  val sz = screen()
-                  card.measure(
-                      View.MeasureSpec.makeMeasureSpec(sz.x - dpi(16), View.MeasureSpec.AT_MOST),
-                      View.MeasureSpec.makeMeasureSpec(sz.y - dpi(16), View.MeasureSpec.AT_MOST)
-                  )
-                  val w = card.measuredWidth
-                  val h = card.measuredHeight
-                  val loc = IntArray(2)
-                  anchor.getLocationOnScreen(loc)
-                  var x: Int
-                  var y: Int
-                  if (orient == "v" && anchor.parent === bar) {
-                      x = loc[0] + anchor.width + dpi(8)
-                      if (x + w > sz.x - dpi(8)) x = loc[0] - w - dpi(8)
-                      y = loc[1]
-                  } else {
-                      x = loc[0]
-                      y = loc[1] + anchor.height + dpi(8)
-                      if (y + h > sz.y - dpi(8)) y = loc[1] - h - dpi(8)
-                  }
-                  cardLp.leftMargin = x.coerceIn(dpi(8), max(dpi(8), sz.x - w - dpi(8)))
-                  cardLp.topMargin = y.coerceIn(dpi(8), max(dpi(8), sz.y - h - dpi(8)))
-
-                  val lp = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                      PixelFormat.TRANSLUCENT
-                  )
-                  wm.addView(scrim, lp)
-                  panelRoot = scrim
-                  panelDismiss = onDismiss
-              }
-
-              private fun refreshable(anchor: View, build: (() -> Unit) -> View) {
-                  val holder = FrameLayout(tc)
-                  lateinit var refresh: () -> Unit
-                  refresh = { holder.removeAllViews(); holder.addView(build(refresh)) }
-                  holder.addView(build(refresh))
-                  holder.minimumWidth = dpi(260)
-                  showPanel(anchor, holder)
-              }
-
-              private fun swatchRow(colors: List<Int>, current: Int, onPick: (Int) -> Unit, onLong: ((Int, Int) -> Unit)? = null): LinearLayout {
-                  val row = PUi.hrow(tc)
-                  for ((i, col) in colors.withIndex()) {
-                      val s = PUi.swatch(tc, col, col == current)
-                      s.setOnClickListener { onPick(col) }
-                      if (onLong != null) s.setOnLongClickListener { onLong(i, col); true }
-                      row.addView(s)
-                  }
-                  return row
-              }
-
-              private fun penPanel(anchor: View) {
-                  refreshable(anchor) { refresh ->
-                      val col = PUi.vcol(tc)
-                      val cur = p.int(K.PEN_COLOR)
-                      col.addView(PUi.title(tc, "COLOUR"))
-                      val pal = C.PALETTE.toList()
-                      for (r in 0..1) {
-                          col.addView(swatchRow(pal.subList(r * 8, r * 8 + 8), cur, { p.set(K.PEN_COLOR, it); refresh() }))
-                      }
-                      col.addView(PUi.title(tc, "FAVOURITES  ·  LONG-PRESS TO SAVE CURRENT"))
-                      val favs = p.favs()
-                      col.addView(swatchRow(favs, cur, { p.set(K.PEN_COLOR, it); refresh() }) { i, _ ->
-                          val l = p.favs()
-                          if (i < l.size) { l[i] = cur; p.setFavs(l); refresh() }
-                      })
-                      col.addView(PUi.title(tc, "THICKNESS"))
-                      col.addView(PUi.sizeRow(tc, p, K.PEN_W, 1, 30, cur))
-                      col
-                  }
-              }
-
-              private fun sizePanel(anchor: View, key: String, min: Int, max: Int, color: Int) {
-                  val col = PUi.vcol(tc)
-                  col.minimumWidth = dpi(240)
-                  col.addView(PUi.title(tc, if (key == K.HL_W) "HIGHLIGHTER THICKNESS" else "PEN THICKNESS"))
-                  col.addView(PUi.sizeRow(tc, p, key, min, max, color))
-                  showPanel(anchor, col)
-              }
-
-              private fun eraserPanel(anchor: View) {
-                  val col = PUi.vcol(tc)
-                  col.minimumWidth = dpi(270)
-                  col.addView(PUi.title(tc, "ERASER TYPE"))
-                  col.addView(PUi.seg(tc, listOf("area" to "Area", "stroke" to "Whole stroke"), p.str(K.ER_TYPE)) { p.set(K.ER_TYPE, it) })
-                  col.addView(PUi.title(tc, "ERASER SIZE"))
-                  col.addView(PUi.sizeRow(tc, p, K.ER_W, 8, 80, C.ON_DARK))
-                  col.addView(PUi.title(tc, "AFTER ERASING"))
-                  col.addView(PUi.switchRow(tc, "Switch back to pen", p.bool(K.ER_AUTO)) { p.set(K.ER_AUTO, it) })
-                  showPanel(anchor, col)
-              }
-
-              private fun timerPanel(anchor: View) {
-                  refreshable(anchor) { refresh ->
-                      val col = PUi.vcol(tc)
-                      fun gap(v: View): View = v.also { it.setPadding(0, dpi(5), 0, dpi(5)) }
-                      col.addView(PUi.title(tc, "BUBBLE SIZE"))
-                      val sizeRow = PUi.hrow(tc)
-                      sizeRow.addView(PUi.text(tc, "A", 11f, 0xFF8A94A8.toInt()), PUi.lpW(tc, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 2))
-                      sizeRow.addView(PUi.slider(tc, 10, 40, p.int(K.TM_SIZE)) { p.set(K.TM_SIZE, it) },
-                          LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                      sizeRow.addView(PUi.text(tc, "A", 20f, 0xFF8A94A8.toInt()), PUi.lpW(tc, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 2))
-                      col.addView(sizeRow)
-                      col.addView(PUi.title(tc, "BUTTONS ON THE BUBBLE"))
-                      col.addView(gap(PUi.switchRow(tc, "Question tag (Next)", p.bool(K.TM_LOG)) { p.set(K.TM_LOG, it) }))
-                      col.addView(gap(PUi.switchRow(tc, "Reset button", p.bool(K.TM_SHOW_RESET)) { p.set(K.TM_SHOW_RESET, it) }))
-                      col
-                  }
-              }
-
-              private fun pagesPanel(anchor: View) {
-                  refreshable(anchor) { refresh ->
-                      val col = PUi.vcol(tc)
-                      col.addView(PUi.title(tc, "PAGE BAR LOOK"))
-                      col.addView(PUi.switchRow(tc, "Black outline", p.bool(K.PG_OUTLINE)) { p.set(K.PG_OUTLINE, it) }.also { it.setPadding(0, dpi(4), 0, dpi(4)) })
-                      col.addView(PUi.title(tc, "BACKGROUND DARKNESS  ·  0 = NONE"))
-                      val row = PUi.hrow(tc)
-                      val label = PUi.text(tc, "${p.int(K.PG_BG_ALPHA)}%", 12f, 0xFF8A94A8.toInt()).apply { gravity = Gravity.END }
-                      row.addView(PUi.slider(tc, 0, 100, p.int(K.PG_BG_ALPHA)) { v -> p.set(K.PG_BG_ALPHA, v); label.text = "$v%" },
-                          LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                      row.addView(label, PUi.lpW(tc, 40, ViewGroup.LayoutParams.WRAP_CONTENT))
-                      col.addView(row)
-                      col.addView(PUi.title(tc, "BACKGROUND COLOUR"))
-                      val cur = p.int(K.PG_BG)
-                      val pal = C.PALETTE.toList()
-                      for (r in 0..1) col.addView(swatchRow(pal.subList(r * 8, r * 8 + 8), cur, { p.set(K.PG_BG, it); refresh() }))
-                      col
-                  }
-              }
-
-              private fun shapesPanel(anchor: View) {
-                  val col = PUi.vcol(tc)
-                  col.addView(PUi.title(tc, "DRAW A SHAPE"))
-                  val row = PUi.hrow(tc)
-                  val defs = listOf(Ic.PEN to -1, Ic.LINE to 0, Ic.RECT to 1, Ic.OVAL to 2, Ic.ARROW to 3)
-                  for ((ic, kind) in defs) {
-                      row.addView(PUi.iconBtn(tc, ic, C.ON_DARK, 44) {
-                          if (kind < 0) setTool(DrawView.Tool.PEN) else { dv?.shape = kind; setTool(DrawView.Tool.SHAPE) }
-                          dismissPanel()
-                      })
-                  }
-                  col.addView(row)
-                  col.addView(PUi.text(tc, "First button = freehand pen", 11f, 0xFF8A94A8.toInt()).apply { setPadding(0, dpi(6), 0, 0) })
-                  showPanel(anchor, col)
-              }
-
-              // ---- pages (used by the floating page bar)
-              fun pageNumber(): Int = doc.cur + 1
-              fun pageTotal(): Int = doc.pages.size
-
-              private fun gotoPage(i: Int) {
-                  if (i < 0 || i >= doc.pages.size) return
-                  doc.cur = i
-                  dv?.pageChanged()
-                  scheduleSave()
-                  refreshUndo()
-              }
-
-              fun changePage(delta: Int) = gotoPage(doc.cur + delta)
-
-              fun addPage() {
-                  doc.pages.add(doc.cur + 1, Page())
-                  gotoPage(doc.cur + 1)
-              }
-
-              fun deletePage() {
-                  if (doc.pages.size > 1) {
-                      doc.pages.removeAt(doc.cur)
-                      doc.cur = doc.cur.coerceAtMost(doc.pages.size - 1)
-                  } else {
-                      val pg = doc.pages[0]
-                      pg.strokes = ArrayList(); pg.undo.clear(); pg.redo.clear()
-                  }
-                  dv?.pageChanged(); scheduleSave(); refreshUndo()
-              }
-
-              // ------------------------------------------------------------------ teardown
-              override fun onDestroy() {
-                  handler.removeCallbacksAndMessages(null)
-                  if (dv != null) {
-                      p.sp.unregisterOnSharedPreferenceChangeListener(this)
-                      if (p.bool(K.AUTOSAVE)) Store.saveSync(this, doc)
-                      dismissPanel()
-                      timer?.destroy()
-                      pagesBar?.destroy()
-                      bar?.let { runCatching { wm.removeView(it) } }
-                      dv?.let { runCatching { wm.removeView(it) } }
-                  }
-                  dv = null; bar = null; timer = null; pagesBar = null
-                  running = false
-                  super.onDestroy()
-              }
-          }
-          EOF
-      - name: File app/src/main/java/com/example/screenpen/Tile.kt
-        run: |
-          mkdir -p ScreenPen && cd ScreenPen
-          mkdir -p app/src/main/java/com/example/screenpen
-          cat > app/src/main/java/com/example/screenpen/Tile.kt <<'EOF'
-          package com.example.screenpen
-
-          import android.app.Activity
-          import android.app.PendingIntent
-          import android.content.Intent
-          import android.graphics.drawable.Icon
-          import android.os.Build
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.service.quicksettings.Tile
-          import android.service.quicksettings.TileService
-
-          /** Quick Settings tile: tap to start or stop Penta without opening the app. */
-          class PenTileService : TileService() {
-
-              override fun onStartListening() { refresh() }
-
-              override fun onClick() {
-                  if (OverlayService.running) {
-                      stopService(Intent(this, OverlayService::class.java))
-                      refresh()
-                      return
-                  }
-                  // Starting a foreground service needs a visible activity, so go through a tiny trampoline.
-                  val i = Intent(this, TileActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                  if (Build.VERSION.SDK_INT >= 34) {
-                      startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE))
-                  } else {
-                      @Suppress("DEPRECATION")
-                      startActivityAndCollapse(i)
-                  }
-              }
-
-              private fun refresh() {
-                  val t = qsTile ?: return
-                  t.state = if (OverlayService.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                  t.label = "Penta"
-                  t.icon = Icon.createWithResource(this, android.R.drawable.ic_menu_edit)
-                  t.updateTile()
-              }
-          }
-
-          class TileActivity : Activity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  if (Settings.canDrawOverlays(this)) {
-                      startForegroundService(Intent(this, OverlayService::class.java))
-                  } else {
-                      startActivity(Intent(this, MainActivity::class.java))
-                  }
-                  finish()
-              }
-          }
-          EOF
-      - name: File app/src/main/java/com/example/screenpen/MainActivity.kt
-        run: |
-          mkdir -p ScreenPen && cd ScreenPen
-          mkdir -p app/src/main/java/com/example/screenpen
-          cat > app/src/main/java/com/example/screenpen/MainActivity.kt <<'EOF'
-          package com.example.screenpen
-
-          import android.Manifest
-          import android.app.Activity
-          import android.app.AlertDialog
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.content.res.ColorStateList
-          import android.graphics.Canvas
-          import android.graphics.Color
-          import android.graphics.Paint
-          import android.graphics.Path
-          import android.graphics.Typeface
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.text.InputType
-          import android.view.Gravity
-          import android.view.View
-          import android.view.ViewGroup
-          import android.view.inputmethod.EditorInfo
-          import android.widget.EditText
-          import android.widget.FrameLayout
-          import android.widget.LinearLayout
-          import android.widget.ScrollView
-          import android.widget.SeekBar
-          import android.widget.Switch
-          import android.widget.TextView
-          import java.text.DateFormat
-          import java.util.Date
-
-          class MainActivity : Activity() {
-
-              private class Screen(val title: String, val build: (LinearLayout) -> Unit)
-
-              private lateinit var p: Prefs
-              private lateinit var host: FrameLayout
-              private var scroll: ScrollView? = null
-              private val stack = ArrayList<Screen>()
-              private val refreshers = ArrayList<() -> Unit>()
-
-              private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-              private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  p = Prefs.get(this)
-                  C.apply(p.str(K.THEME) == "dark")
-                  host = FrameLayout(this)
-                  applyWindowColors()
-                  setContentView(host)
-                  stack.add(Screen("") { buildHome(it) })
-                  render()
-              }
-
-              private fun applyWindowColors() {
-                  val dark = p.str(K.THEME) == "dark"
-                  window.statusBarColor = C.BG
-                  window.navigationBarColor = C.BG
-                  host.setBackgroundColor(C.BG)
-                  @Suppress("DEPRECATION")
-                  window.decorView.systemUiVisibility = if (dark) 0 else
-                      View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
-              }
-
-              private fun dialog(): AlertDialog.Builder = AlertDialog.Builder(
-                  this,
-                  if (p.str(K.THEME) == "dark") android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
-              )
-
-              override fun onResume() {
-                  super.onResume()
-                  if (stack.size == 1) {
-                      render()
-                      host.postDelayed({ if (stack.size == 1) render() }, 400)
-                  }
-              }
-
-              @Deprecated("Deprecated in Java")
-              override fun onBackPressed() {
-                  if (stack.size > 1) { stack.removeAt(stack.size - 1); render() } else super.onBackPressed()
-              }
-
-              private fun push(title: String, build: (LinearLayout) -> Unit) { stack.add(Screen(title, build)); render() }
-
-              private fun render(keepScroll: Boolean = false) {
-                  val y = if (keepScroll) scroll?.scrollY ?: 0 else 0
-                  host.removeAllViews()
-                  val s = stack.last()
-                  val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
-                  if (stack.size > 1) {
-                      val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                      val back = IconView(this, Ic.BACK, C.INK, 2.2f, 0.5f).apply {
-                          setOnClickListener { onBackPressed() }
-                      }
-                      top.addView(back, LinearLayout.LayoutParams(dpi(52), dpi(52)))
-                      top.addView(tv(s.title, 20f, C.INK, true))
-                      col.addView(top)
-                  }
-                  val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-                  val body = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(dpi(16), dpi(if (stack.size > 1) 4 else 28), dpi(16), dpi(28))
-                  }
-                  sv.addView(body)
-                  col.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
-                  scroll = sv
-                  refreshers.clear()
-                  s.build(body)
-                  host.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
-                  if (keepScroll) sv.post { sv.scrollTo(0, y) }
-              }
-
-              // ------------------------------------------------------------------ tiny UI kit
-              private fun tv(text: String, sizeSp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-                  this.text = text
-                  textSize = sizeSp
-                  setTextColor(color)
-                  if (bold) typeface = Typeface.DEFAULT_BOLD
-              }
-
-              private fun lp(w: Int = MATCH, h: Int = WRAP, weight: Float = 0f, top: Int = 0, bottom: Int = 0) =
-                  LinearLayout.LayoutParams(w, h, weight).apply { topMargin = dpi(top); bottomMargin = dpi(bottom) }
-
-              private fun section(body: LinearLayout, text: String) {
-                  body.addView(tv(text.uppercase(), 11.5f, C.SUB, true).apply { letterSpacing = 0.08f }, lp(top = 14, bottom = 8).apply { leftMargin = dpi(4) })
-              }
-
-              private fun note(body: LinearLayout, text: String) {
-                  body.addView(tv(text, 13f, C.SUB).apply { setLineSpacing(0f, 1.15f) }, lp(bottom = 10).apply { leftMargin = dpi(4); rightMargin = dpi(4) })
-              }
-
-              private fun card(body: LinearLayout): LinearLayout {
-                  val c = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      background = roundBg(C.CARD, dp(16f))
-                      elevation = dp(1f)
-                  }
-                  body.addView(c, lp(bottom = 12))
-                  return c
-              }
-
-              private fun divider(card: LinearLayout) {
-                  card.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(h = 1).apply { leftMargin = dpi(16) })
-              }
-
-              private fun pad(v: LinearLayout) = v.setPadding(dpi(16), dpi(13), dpi(16), dpi(13))
-
-              private fun set(key: String, v: Any) {
-                  p.set(key, v)
-                  refreshers.forEach { it() }
-              }
-
-              private fun textCol(title: String, sub: String?): LinearLayout = LinearLayout(this).apply {
-                  orientation = LinearLayout.VERTICAL
-                  addView(tv(title, 15.5f, C.INK))
-                  if (!sub.isNullOrEmpty()) addView(tv(sub, 12.5f, C.SUB).apply { setPadding(0, dpi(2), 0, 0) })
-              }
-
-              private fun navRow(card: LinearLayout, ic: Ic, title: String, sub: String, click: () -> Unit) {
-                  if (card.childCount > 0) divider(card)
-                  val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; pad(this) }
-                  val badge = IconView(this, ic, C.ACCENT, 1.9f, 0.58f).apply { background = roundBg(withAlpha(C.ACCENT, 28), dp(12f)) }
-                  row.addView(badge, LinearLayout.LayoutParams(dpi(42), dpi(42)).apply { rightMargin = dpi(14) })
-                  row.addView(textCol(title, sub), lp(0, WRAP, 1f))
-                  row.addView(IconView(this, Ic.CHEV_R, C.SUB, 2f, 0.5f), LinearLayout.LayoutParams(dpi(28), dpi(28)))
-                  row.setOnClickListener { click() }
-                  card.addView(row)
-              }
-
-              private fun switchRow(card: LinearLayout, title: String, sub: String?, key: String) {
-                  if (card.childCount > 0) divider(card)
-                  val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; pad(this) }
-                  row.addView(textCol(title, sub), lp(0, WRAP, 1f))
-                  row.addView(makeSwitch(p.bool(key)) { set(key, it) })
-                  row.setOnClickListener { (row.getChildAt(1) as Switch).toggle() }
-                  card.addView(row)
-              }
-
-              private fun makeSwitch(on: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
-                  isChecked = on
-                  thumbTintList = ColorStateList.valueOf(Color.WHITE)
-                  trackTintList = ColorStateList(
-                      arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                      intArrayOf(C.ACCENT, 0xFFC5CCD8.toInt())
-                  )
-                  setOnCheckedChangeListener { _, v -> onChange(v) }
-              }
-
-              private fun sliderRow(card: LinearLayout, title: String, key: String, min: Int, max: Int, unit: String, step: Int = 1, buzz: Boolean = false) {
-                  if (card.childCount > 0) divider(card)
-                  val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this) }
-                  val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  val value = tv("${p.int(key)} $unit", 14f, C.ACCENT, true)
-                  head.addView(tv(title, 15.5f, C.INK), lp(0, WRAP, 1f))
-                  head.addView(value)
-                  col.addView(head)
-                  val sb = SeekBar(this).apply {
-                      this.max = (max - min) / step
-                      progress = ((p.int(key) - min) / step).coerceIn(0, (max - min) / step)
-                      progressTintList = ColorStateList.valueOf(C.ACCENT)
-                      thumbTintList = ColorStateList.valueOf(C.ACCENT)
-                      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                          override fun onProgressChanged(s: SeekBar?, pr: Int, fromUser: Boolean) {
-                              if (!fromUser) return
-                              val v = min + pr * step
-                              value.text = "$v $unit"
-                              set(key, v)
-                              if (buzz) Haptics.buzz(this@MainActivity, v)
-                          }
-                          override fun onStartTrackingTouch(s: SeekBar?) {}
-                          override fun onStopTrackingTouch(s: SeekBar?) {}
-                      })
-                  }
-                  col.addView(sb, lp(top = 4))
-                  card.addView(col)
-              }
-
-              private fun segRow(card: LinearLayout, title: String, key: String, options: List<Pair<String, String>>, afterChange: (() -> Unit)? = null) {
-                  if (card.childCount > 0) divider(card)
-                  val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this) }
-                  col.addView(tv(title, 15.5f, C.INK), lp(bottom = 10))
-                  val box = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      background = roundBg(C.CHIP, dp(12f))
-                      setPadding(dpi(3), dpi(3), dpi(3), dpi(3))
-                  }
-                  val views = ArrayList<TextView>()
-                  fun paint() {
-                      val cur = p.str(key)
-                      for ((i, v) in views.withIndex()) {
-                          val on = options[i].first == cur
-                          v.background = if (on) roundBg(C.ACCENT, dp(10f)) else null
-                          v.setTextColor(if (on) Color.WHITE else C.INK)
-                      }
-                  }
-                  for ((k, label) in options) {
-                      val v = tv(label, 13.5f, C.INK).apply {
-                          gravity = Gravity.CENTER
-                          setPadding(dpi(6), dpi(10), dpi(6), dpi(10))
-                          setOnClickListener { set(key, k); paint(); afterChange?.invoke() }
-                      }
-                      views.add(v)
-                      box.addView(v, lp(0, WRAP, 1f))
-                  }
-                  paint()
-                  col.addView(box)
-                  card.addView(col)
-              }
-
-              private fun colorRow(card: LinearLayout, title: String, key: String) {
-                  if (card.childCount > 0) divider(card)
-                  val holder = FrameLayout(this)
-                  lateinit var rebuild: () -> Unit
-                  fun build(): View {
-                      val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this) }
-                      val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                      head.addView(tv(title, 15.5f, C.INK), lp(0, WRAP, 1f))
-                      val cur = p.int(key)
-                      head.addView(tv(String.format("#%06X", cur and 0xFFFFFF), 12.5f, C.SUB).apply { setPadding(0, 0, dpi(8), 0) })
-                      head.addView(View(this).apply { background = roundBg(cur, dp(11f), C.LINE, dp(1f)) }, LinearLayout.LayoutParams(dpi(22), dpi(22)))
-                      col.addView(head, lp(bottom = 10))
-                      val pal = C.PALETTE
-                      for (r in 0..1) {
-                          val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                          for (i in 0 until 8) {
-                              val c = pal[r * 8 + i]
-                              val sel = c == cur
-                              row.addView(View(this).apply {
-                                  background = roundBg(c, dp(16f), if (sel) C.ACCENT else C.LINE, dp(if (sel) 2.5f else 1f))
-                                  setOnClickListener { set(key, c); rebuild() }
-                              }, LinearLayout.LayoutParams(0, dpi(32), 1f).apply { setMargins(dpi(3), dpi(3), dpi(3), dpi(3)) })
-                          }
-                          col.addView(row)
-                      }
-                      val hexRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                      val et = EditText(this).apply {
-                          hint = "Custom colour, e.g. FF8800"
-                          setTextColor(C.INK)
-                          setHintTextColor(C.SUB)
-                          textSize = 14f
-                          inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-                          imeOptions = EditorInfo.IME_ACTION_DONE
-                          setSingleLine()
-                          filters = arrayOf(android.text.InputFilter.LengthFilter(7))
-                      }
-                      fun apply() {
-                          val t = et.text.toString().trim().removePrefix("#")
-                          if (t.length == 6) runCatching { set(key, Color.parseColor("#$t")); rebuild() }
-                      }
-                      et.setOnEditorActionListener { _, _, _ -> apply(); true }
-                      hexRow.addView(et, lp(0, WRAP, 1f))
-                      hexRow.addView(tv("Apply", 14f, C.ACCENT, true).apply {
-                          setPadding(dpi(14), dpi(10), dpi(6), dpi(10))
-                          setOnClickListener { apply() }
-                      })
-                      col.addView(hexRow, lp(top = 6))
-                      return col
-                  }
-                  rebuild = { holder.removeAllViews(); holder.addView(build()) }
-                  holder.addView(build())
-                  card.addView(holder)
-              }
-
-              private fun bigButton(text: String, color: Int, click: () -> Unit) = TextView(this).apply {
-                  this.text = text
-                  textSize = 17f
-                  typeface = Typeface.DEFAULT_BOLD
-                  setTextColor(Color.WHITE)
-                  gravity = Gravity.CENTER
-                  background = roundBg(color, dp(16f))
-                  setPadding(dpi(16), dpi(17), dpi(16), dpi(17))
-                  setOnClickListener { click() }
-              }
-
-              // ------------------------------------------------------------------ home
-              private fun buildHome(body: LinearLayout) {
-                  val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                  head.addView(LogoView(this), LinearLayout.LayoutParams(dpi(46), dpi(46)).apply { rightMargin = dpi(12) })
-                  head.addView(tv("Penta", 30f, C.INK, true), lp(0, WRAP, 1f))
-                  val dark = p.str(K.THEME) == "dark"
-                  head.addView(
-                      IconView(this, if (dark) Ic.SUN else Ic.MOON, C.INK, 2f, 0.56f).apply {
-                          background = roundBg(C.CHIP, dp(15f))
-                          setOnClickListener {
-                              p.set(K.THEME, if (dark) "light" else "dark")
-                              C.apply(!dark)
-                              applyWindowColors()
-                              render()
-                          }
-                      },
-                      LinearLayout.LayoutParams(dpi(46), dpi(46))
-                  )
-                  body.addView(head)
-                  body.addView(tv("Write and draw on top of any app.", 15f, C.SUB), lp(top = 12, bottom = 22))
-
-                  val c = card(body)
-                  c.setPadding(dpi(16), dpi(16), dpi(16), dpi(16))
-                  if (!Settings.canDrawOverlays(this)) {
-                      c.addView(tv("One-time setup", 17f, C.INK, true))
-                      c.addView(tv("Penta needs permission to display over other apps.", 14f, C.SUB), lp(top = 4, bottom = 14))
-                      c.addView(bigButton("Allow permission", C.ACCENT) {
-                          startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                      })
-                  } else {
-                      val running = OverlayService.running
-                      c.addView(tv(if (running) "Pen is on" else "Ready", 17f, C.INK, true))
-                      c.addView(tv(if (running) "Switch to another app and start writing." else "Tap start, then open any app.", 14f, C.SUB), lp(top = 4, bottom = 14))
-                      val sw = ModeSwitch(this, running, "Slide to stop", "Slide to start", Ic.PEN, Ic.PLAY, 0xFF9AA5B8.toInt()) { on ->
-                          if (on) startPen() else {
-                              stopService(Intent(this, OverlayService::class.java))
-                              host.postDelayed({ if (stack.size == 1) render() }, 500)
-                          }
-                      }
-                      c.addView(sw, LinearLayout.LayoutParams(MATCH, dpi(64)))
-                  }
-
-                  section(body, "Customise")
-                  val s = card(body)
-                  navRow(s, Ic.TOOLBAR, "Toolbar", "Buttons, layout, size, touch feedback") { push("Toolbar") { buildToolbar(it) } }
-                  navRow(s, Ic.PEN, "Pen and highlighter", "Colours, thickness, straight lines") { push("Pen and highlighter") { buildPen(it) } }
-                  navRow(s, Ic.ERASER, "Eraser", "Type, size, auto switch") { push("Eraser") { buildEraser(it) } }
-                  navRow(s, Ic.TIMER, "Timer", "Format, colours, alerts, question log") { push("Timer") { buildTimer(it) } }
-                  navRow(s, Ic.PAGES, "Pages and saving", "Page bar look, auto-save, palm protection") { push("Pages and saving") { buildSaving(it) } }
-
-              }
-
-              private fun startPen() {
-                  if (Build.VERSION.SDK_INT >= 33 &&
-                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                  ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-                  startForegroundService(Intent(this, OverlayService::class.java))
-                  moveTaskToBack(true)
-              }
-
-              // ------------------------------------------------------------------ toolbar
-              private fun buildToolbar(body: LinearLayout) {
-                  section(body, "Layout")
-                  val l = card(body)
-                  segRow(l, "Starts as", K.START_ORIENT, listOf("h" to "Horizontal", "v" to "Vertical", "last" to "Last used"))
-                  segRow(l, "Opens", K.TB_DIR, listOf("down" to "Downward", "up" to "Upward"))
-                  sliderRow(l, "Button size", K.TB_SIZE, 32, 56, "dp")
-                  sliderRow(l, "Transparency", K.TB_ALPHA, 30, 100, "%")
-                  colorRow(l, "Toolbar colour", K.TB_COLOR)
-                  note(body, "Downward keeps the three-line handle at the top (left when horizontal) and opens the buttons after it. Upward keeps the handle at the bottom (right when horizontal) and opens the buttons before it.")
-
-                  section(body, "Touch feedback")
-                  val fb = card(body)
-                  switchRow(fb, "Press shadow", "A glow appears behind a button when you touch it, so you can see it was pressed.", K.TB_FX)
-                  switchRow(fb, "Vibrate on touch", null, K.TB_VIB)
-                  sliderRow(fb, "Vibration strength", K.TB_VIB_STR, 1, 5, "of 5", 1, true)
-
-                  section(body, "Buttons")
-                  note(body, "Pen, Eraser and Undo are always shown. Switch on anything else you want, and use the arrows to change the order.")
-                  val b = card(body)
-                  val enabled = p.enabledItems().map { it.id }.toMutableList()
-                  val ordered = enabled.mapNotNull { id -> Prefs.ITEMS.firstOrNull { it.id == id } } + Prefs.ITEMS.filter { it.id !in enabled }
-                  for (item in ordered) {
-                      if (b.childCount > 0) divider(b)
-                      val isOn = item.id in enabled
-                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; pad(this) }
-                      row.addView(
-                          IconView(this, item.ic, if (isOn) C.ACCENT else C.SUB, 1.9f, 0.58f).apply {
-                              background = roundBg(if (isOn) withAlpha(C.ACCENT, 28) else C.CHIP, dp(12f))
-                          },
-                          LinearLayout.LayoutParams(dpi(40), dpi(40)).apply { rightMargin = dpi(12) }
-                      )
-                      row.addView(textCol(item.label, item.desc), lp(0, WRAP, 1f))
-                      if (isOn) {
-                          val idx = enabled.indexOf(item.id)
-                          fun arrow(ic: Ic, dir: Int) {
-                              val ok = idx + dir in enabled.indices
-                              row.addView(IconView(this, ic, if (ok) C.INK else C.LINE, 2f, 0.5f).apply {
-                                  if (ok) setOnClickListener {
-                                      val l2 = enabled.toMutableList()
-                                      l2.removeAt(idx); l2.add(idx + dir, item.id)
-                                      p.setEnabledItems(l2); render(true)
-                                  }
-                              }, LinearLayout.LayoutParams(dpi(32), dpi(36)))
-                          }
-                          arrow(Ic.CHEV_U, -1); arrow(Ic.CHEV_D, 1)
-                      }
-                      row.addView(makeSwitch(isOn) { on ->
-                          val l2 = p.enabledItems().map { it.id }.toMutableList()
-                          if (on) l2.add(item.id) else l2.remove(item.id)
-                          p.setEnabledItems(l2); render(true)
-                      })
-                      b.addView(row)
-                  }
-              }
-
-              // ------------------------------------------------------------------ pen
-              private class StrokePreview(val a: MainActivity) : View(a) {
-                  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-                  override fun onDraw(c: Canvas) {
-                      val pr = Prefs.get(a)
-                      val w = width.toFloat()
-                      val h = height.toFloat()
-                      val path = Path()
-                      path.moveTo(w * 0.08f, h * 0.65f)
-                      path.cubicTo(w * 0.28f, h * 0.05f, w * 0.42f, h * 1.05f, w * 0.6f, h * 0.45f)
-                      path.cubicTo(w * 0.7f, h * 0.15f, w * 0.82f, h * 0.35f, w * 0.92f, h * 0.3f)
-                      paint.color = pr.int(K.PEN_COLOR)
-                      paint.strokeWidth = a.dp(pr.int(K.PEN_W).toFloat())
-                      c.drawPath(path, paint)
-                  }
-              }
-
-              private fun buildPen(body: LinearLayout) {
-                  val pv = StrokePreview(this)
-                  val pc = card(body)
-                  pc.addView(pv, lp(h = dpi(84)))
-                  refreshers.add { pv.invalidate() }
-
-                  section(body, "Pen")
-                  val c = card(body)
-                  colorRow(c, "Default colour", K.PEN_COLOR)
-                  sliderRow(c, "Thickness", K.PEN_W, 1, 30, "dp")
-                  sliderRow(c, "Highlighter thickness", K.HL_W, 8, 60, "dp")
-                  switchRow(c, "Hold to straighten", "Pause at the end of a stroke and it snaps into a straight line.", K.STRAIGHT)
-
-                  section(body, "Favourite colours")
-                  note(body, "Tap a favourite to replace it with the current pen colour.")
-                  val f = card(body)
-                  val holder = FrameLayout(this)
-                  lateinit var rebuild: () -> Unit
-                  fun build(): View {
-                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; pad(this) }
-                      val favs = p.favs()
-                      for ((i, col) in favs.withIndex()) {
-                          row.addView(View(this).apply {
-                              background = roundBg(col, dp(18f), if (col == p.int(K.PEN_COLOR)) C.ACCENT else C.LINE, dp(if (col == p.int(K.PEN_COLOR)) 2.5f else 1f))
-                              setOnClickListener { val l = p.favs(); l[i] = p.int(K.PEN_COLOR); p.setFavs(l); rebuild() }
-                          }, LinearLayout.LayoutParams(0, dpi(36), 1f).apply { setMargins(dpi(4), 0, dpi(4), 0) })
-                      }
-                      return row
-                  }
-                  rebuild = { holder.removeAllViews(); holder.addView(build()) }
-                  holder.addView(build())
-                  refreshers.add { rebuild() }
-                  f.addView(holder)
-              }
-
-              // ------------------------------------------------------------------ eraser
-              private fun buildEraser(body: LinearLayout) {
-                  val c = card(body)
-                  segRow(c, "Eraser type", K.ER_TYPE, listOf("area" to "Area", "stroke" to "Whole stroke"))
-                  sliderRow(c, "Eraser size", K.ER_W, 8, 80, "dp")
-                  switchRow(c, "Switch back to pen", "After you erase once and lift your finger, the pen is selected again.", K.ER_AUTO)
-                  note(body, "Area erases only what your finger touches. Whole stroke removes a complete line the moment you touch it. You can also long-press the eraser button in the toolbar for these options.")
-              }
-
-              // ------------------------------------------------------------------ timer
-              private fun previewPill(text: String, colorKey: String): TextView = tv(text, p.int(K.TM_SIZE).toFloat(), p.int(colorKey), true).apply {
-                  fontFeatureSettings = "tnum"
-                  gravity = Gravity.CENTER
-                  setPadding(dpi(12), dpi(5), dpi(12), dpi(5))
-                  background = PillDrawable(withAlpha(p.int(K.TM_BG), p.int(K.TM_ALPHA) * 255 / 100), p.int(K.TM_ROUND))
-              }
-
-              private fun buildTimer(body: LinearLayout) {
-                  val pc = card(body)
-                  pc.setBackgroundColor(Color.TRANSPARENT)
-                  val pr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dpi(6), 0, dpi(6)) }
-                  pc.addView(pr)
-                  fun fill() {
-                      pr.removeAllViews()
-                      val f = p.str(K.TM_FMT)
-                      for ((txt, key) in listOf(fmtTime(90000, f) to K.TM_TEXT, fmtTime(8000, f) to K.TM_WARN, ("+" + fmtTime(12000, f)) to K.TM_OVER)) {
-                          pr.addView(previewPill(txt, key), LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dpi(5), 0, dpi(5), 0) })
-                      }
-                  }
-                  fill()
-                  refreshers.add { fill() }
-                  note(body, "Preview: normal, warning and overtime. Corner roundness: 0% is a sharp square, 100% is a fully round pill.")
-
-                  section(body, "Behaviour")
-                  val c = card(body)
-                  segRow(c, "Mode", K.TM_MODE, listOf("down" to "Countdown", "up" to "Stopwatch"))
-                  // time per question
-                  divider(c)
-                  val tcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this) }
-                  val tval = tv("", 14f, C.ACCENT, true)
-                  val thead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  thead.addView(tv("Time per question", 15.5f, C.INK), lp(0, WRAP, 1f))
-                  thead.addView(tval)
-                  tcol.addView(thead)
-                  fun upd() { val s = p.int(K.TM_SEC); tval.text = "${s / 60} min ${s % 60} s" }
-                  upd()
-                  fun timeSlider(max: Int, step: Int, get: () -> Int, put: (Int) -> Unit) {
-                      tcol.addView(SeekBar(this).apply {
-                          this.max = max / step
-                          progress = get() / step
-                          progressTintList = ColorStateList.valueOf(C.ACCENT)
-                          thumbTintList = ColorStateList.valueOf(C.ACCENT)
-                          setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                              override fun onProgressChanged(s: SeekBar?, pr2: Int, fromUser: Boolean) {
-                                  if (fromUser) { put(pr2 * step); upd() }
-                              }
-                              override fun onStartTrackingTouch(s: SeekBar?) {}
-                              override fun onStopTrackingTouch(s: SeekBar?) {}
-                          })
-                      }, lp(top = 4))
-                  }
-                  tcol.addView(tv("Minutes", 12f, C.SUB), lp(top = 4))
-                  timeSlider(120, 1, { p.int(K.TM_SEC) / 60 }) { m -> set(K.TM_SEC, (m * 60 + p.int(K.TM_SEC) % 60).coerceAtLeast(5)) }
-                  tcol.addView(tv("Seconds", 12f, C.SUB), lp(top = 2))
-                  timeSlider(55, 5, { p.int(K.TM_SEC) % 60 }) { s -> set(K.TM_SEC, (p.int(K.TM_SEC) / 60 * 60 + s).coerceAtLeast(5)) }
-                  c.addView(tcol)
-
-                  // presets
-                  divider(c)
-                  val prow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this) }
-                  prow.addView(tv("Quick times", 15.5f, C.INK))
-                  prow.addView(tv("Tap one to remove it. These appear in the timer panel.", 12.5f, C.SUB), lp(top = 2, bottom = 8))
-                  val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  prow.addView(chips)
-                  fun chipsFill() {
-                      chips.removeAllViews()
-                      for (sec in p.presets()) {
-                          chips.addView(tv(fmtTime(sec * 1000L, "ms"), 13.5f, C.INK, true).apply {
-                              background = roundBg(C.CHIP, dp(10f))
-                              setPadding(dpi(11), dpi(8), dpi(11), dpi(8))
-                              setOnClickListener { p.set(K.TM_PRESETS, p.presets().filter { it != sec }.joinToString(",")); chipsFill() }
-                          }, LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dpi(6) })
-                      }
-                      if (p.presets().size < 6) {
-                          chips.addView(tv("+ Add current", 13.5f, Color.WHITE, true).apply {
-                              background = roundBg(C.ACCENT, dp(10f))
-                              setPadding(dpi(11), dpi(8), dpi(11), dpi(8))
-                              setOnClickListener {
-                                  val l = p.presets().toMutableList()
-                                  if (p.int(K.TM_SEC) !in l) l.add(p.int(K.TM_SEC))
-                                  p.set(K.TM_PRESETS, l.sorted().joinToString(",")); chipsFill()
-                              }
-                          })
-                      }
-                  }
-                  chipsFill()
-                  c.addView(prow)
-
-                  switchRow(c, "Keep counting after zero", "Shows +00:12 in red so you can see how far you went over.", K.TM_OVERTIME)
-                  sliderRow(c, "Warning starts", K.TM_WARN_AT, 0, 60, "s before end", 5)
-                  segRow(c, "Alert at zero", K.TM_ALERT, listOf("none" to "None", "vib" to "Vibrate", "snd" to "Sound", "both" to "Both"))
-                  switchRow(c, "Question tag", "Adds a Next button that saves the time taken for each question.", K.TM_LOG)
-                  switchRow(c, "Show reset button", "A small reset icon beside the time, so you do not need to open the panel.", K.TM_SHOW_RESET)
-                  navRow(c, Ic.PAGES, "View question log", "Times you saved with Next") { push("Question log") { buildLog(it) } }
-
-                  section(body, "Touch feedback")
-                  val fb = card(body)
-                  switchRow(fb, "Press shadow", "A glow appears when you start, pause or reset the timer.", K.TM_FX)
-                  switchRow(fb, "Vibrate on touch", null, K.TM_VIB)
-                  sliderRow(fb, "Vibration strength", K.TM_VIB_STR, 1, 5, "of 5", 1, true)
-
-                  section(body, "Look")
-                  val l = card(body)
-                  segRow(l, "Time format", K.TM_FMT, listOf("ms" to "mm:ss", "hms" to "hh:mm:ss", "mst" to "mm:ss.t", "s" to "Seconds"))
-                  sliderRow(l, "Bubble size", K.TM_SIZE, 10, 40, "")
-                  sliderRow(l, "Corner roundness", K.TM_ROUND, 0, 100, "%")
-                  sliderRow(l, "Transparency", K.TM_ALPHA, 30, 100, "%")
-                  colorRow(l, "Text colour", K.TM_TEXT)
-                  colorRow(l, "Background colour", K.TM_BG)
-                  colorRow(l, "Warning colour", K.TM_WARN)
-                  colorRow(l, "Overtime colour", K.TM_OVER)
-              }
-
-              private fun buildLog(body: LinearLayout) {
-                  val items = Store.readLog(this).reversed()
-                  if (items.isEmpty()) {
-                      body.addView(tv("Nothing saved yet.", 16f, C.INK, true), lp(top = 20))
-                      note(body, "Turn on Question log, start the timer and tap the Next button after each question.")
-                      return
-                  }
-                  val avg = items.map { it.ms }.average().toLong()
-                  val s = card(body)
-                  s.setPadding(dpi(16), dpi(14), dpi(16), dpi(14))
-                  s.addView(tv("${items.size} questions", 17f, C.INK, true))
-                  s.addView(tv("Average ${fmtTime(avg, "ms")}", 14f, C.SUB), lp(top = 2))
-                  val c = card(body)
-                  val df = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                  for (e in items) {
-                      if (c.childCount > 0) divider(c)
-                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; pad(this) }
-                      row.addView(tv("Q${e.q}", 15f, C.INK, true), LinearLayout.LayoutParams(dpi(48), WRAP))
-                      row.addView(tv(df.format(Date(e.ts)), 12.5f, C.SUB), lp(0, WRAP, 1f))
-                      val over = e.target > 0 && e.ms > e.target
-                      val label = fmtTime(e.ms, "ms") + if (e.target > 0) "  /  " + fmtTime(e.target, "ms") else ""
-                      row.addView(tv(label, 14f, if (over) C.DANGER else C.INK, true))
-                      c.addView(row)
-                  }
-                  body.addView(bigButton("Clear log", C.DANGER) {
-                      dialog().setMessage("Delete all saved question times?")
-                          .setPositiveButton("Delete") { _, _ -> Store.clearLog(this); render() }
-                          .setNegativeButton("Cancel", null).show()
-                  }, lp(top = 4))
-              }
-
-              // ------------------------------------------------------------------ saving
-              private fun buildSaving(body: LinearLayout) {
-                  // ---- preview of the floating page bar on a neutral backdrop
-                  val pc = card(body)
-                  pc.setBackgroundColor(Color.TRANSPARENT)
-                  pc.background = roundBg(0xFF8C97AB.toInt(), dp(16f))
-                  val stage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dpi(18), 0, dpi(18)) }
-                  pc.addView(stage)
-                  fun fillPreview() {
-                      stage.removeAllViews()
-                      val outline = if (p.bool(K.PG_OUTLINE)) 0xDD000000.toInt() else 0
-                      val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dpi(8), dpi(6), dpi(8), dpi(6)) }
-                      val a = p.int(K.PG_BG_ALPHA)
-                      if (a > 0) bar.background = roundBg(withAlpha(p.int(K.PG_BG), a * 255 / 100), dp(14f))
-                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                      for ((ic, tint) in listOf(Ic.BACK to Color.WHITE, Ic.PLUS to Color.WHITE, Ic.TRASH to 0xFFFF7A7A.toInt(), Ic.CHEV_R to Color.WHITE)) {
-                          row.addView(IconView(this, ic, tint, 2.2f, 0.62f).apply { this.outline = outline }, LinearLayout.LayoutParams(dpi(36), dpi(36)))
-                      }
-                      bar.addView(row)
-                      bar.addView(tv("2 / 5", 12.5f, Color.WHITE, true).apply {
-                          gravity = Gravity.CENTER
-                          if (outline != 0) setShadowLayer(dp(3.5f), 0f, 0f, Color.BLACK)
-                      })
-                      stage.addView(bar)
-                  }
-                  fillPreview()
-                  refreshers.add { fillPreview() }
-                  note(body, "Preview of the floating page bar. You can also long-press the paper icon in the toolbar to change these.")
-
-                  section(body, "Page bar")
-                  val pb = card(body)
-                  switchRow(pb, "Black outline", "A thin black edge around each icon so it stays visible with no background.", K.PG_OUTLINE)
-                  sliderRow(pb, "Background darkness", K.PG_BG_ALPHA, 0, 100, "%")
-                  colorRow(pb, "Background colour", K.PG_BG)
-
-                  section(body, "Saving")
-                  val c = card(body)
-                  switchRow(c, "Auto-save pages", "Your writing is restored the next time you start the pen.", K.AUTOSAVE)
-                  segRow(c, "Palm protection", K.PALM, listOf("off" to "Off", "palm" to "Ignore palm", "stylus" to "Stylus only"))
-                  note(body, "Ignore palm skips large touches and extra fingers while you write. Stylus only draws with a pen and ignores fingers.")
-                  body.addView(bigButton("Delete saved pages", C.DANGER) {
-                      dialog().setMessage("Delete the saved pages? Stop and start the pen again to begin with a blank page.")
-                          .setPositiveButton("Delete") { _, _ -> Store.deleteSaved(this) }
-                          .setNegativeButton("Cancel", null).show()
-                  }, lp(top = 4))
-              }
-          }
-          EOF
-      - name: Signing key
-        run: |
-          mkdir -p ScreenPen
-          base64 -d > ScreenPen/rel.jks <<'KEY'
-          MIIKAAIBAzCCCaoGCSqGSIb3DQEHAaCCCZsEggmXMIIJkzCCBaoGCSqGSIb3DQEHAaCCBZsEggWX
-          MIIFkzCCBY8GCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUM
-          MCsEFHwVSuiUpIkg2NKaNtq5K6z8n5wsAgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQB
-          KgQQSwhjrOc9978DAMrQrkMuEwSCBNDtF9dodkD9VBLVzKd0DqZbS4R+1B8P5L13eKbTf+MgN6pY
-          +ptzzRpHolbjG3OrScQKQNcOWaWGDnST5wlxpaVsQNXR1WlUwZQCjxoxMtVLiYGgnDkyG3MfSiGa
-          oQRMriMxzISmMrNQwKe1incDHxvAZyY53FuZFtyjimQ9SQ02FJ2ZiWuV99qSXovqzkW8je5c3DFI
-          +UQ4oKQqA00P6DeZZk9Rr+oFj43J95O4NitrnIW2iZoOTpqpWsjazNI9rqzkkh5kuyl1U6UdCcjy
-          Jx+1vQVg0HMOPbMfgFGne5+aNtreHqTrzyG7GH7+dupeQu6PuwB4WIL2fIHqITUtrvBDgS+aVV/w
-          PAxvnWFgXrqbnoymy4xgfJjF3MYrK6wu1GmQaYfB0m9Xl+i3VpKROsxWQuYJqAbzeXU1z4seXkid
-          ng+GajyRQSpTcUQVFROFaEGuG7uYa0+T//4P/99VOWVzzhEwYAm96HnawSfb4RkcjVhB0PxNGzaa
-          fx5hUTh/NqSaLqVV9ZeYaHcQB+Ndt5Dy9N13BySbi6IgrArTsQUcEZDhvP/nUDz0Z7yyl7iEUGra
-          e6TasNSkjJhjdy/WTacKznsDmEPNpUwKlLwIL9jkchoLu4OSlkLM251rIwJTXSFdlJ8dPoCiTGeG
-          Lp1K/awUt+zkG0CTpTomSgAF+7jKeZUgqTcOwpHIcq8pdbRveoFYNhTQLKT6ZhgyTjtZMEgGupcG
-          L5Lu6vfgqsRVCrVHzHHR7flZy8IQn76WWUdHJW+sIomFGHl1w4pyOsm81TVrHxAPLsCli6FCQTim
-          9f5D6tAV8LIK1e3Pz3B6A+Qlad7lNHiJVMqVdd1LDclFmGT7GjsEawLahdXK2yKoM2Uvk4KqiPFO
-          PMj+x7vbaXb3Q0Xwv3PWWaG/s5e080ubNT6PXWQDqCbZmSlWFwzDGHIRNfwgXxhocKnD1pdPBmxs
-          VN7QpLbyQQHpRsDp7ZT1w0miPNEBQRmg6VxctcWI5xsywIo95bV+eShqYvkQ4nCaXvK7NfegKboR
-          /pnzZVZOn/jh9p3ItrH6AgatYgzyEouMphiR7yUtsxy/lp4gLR9EbZ7AdFA+ScrSMCGi79NM8wuC
-          N4Xl8Gl1rIiglqGVn3XauZR4tdgZcOP3PEIvuFxzqS7NAHvF+3+cOuP0CHSpq0txaHFfR9Y7P6WW
-          G5ss0ixwXnSQUxsV0G4Bg3lCYSG4u6CKzDUcWH0DyFAHeuvueAs3nFeuvRy7LMznftYp5VPXjzMx
-          Mqx8eEVGjR9vppUIoQjyR5oDX6Ubhco2S3uyhoGGt0aDMhNxlYJOyAoYPxTwNEXxUvRl3iVXvKQv
-          gvWxv5/BRQBupBdgGBLJsHCJmwATe+NVTorTeExbHggXblZ2gDRSFyZnK7xCxA8kXBdEjnk9yX7s
-          6TgRckmCAIRrIx4ht08Fjra18oVprPDW7q6+8T8h3kM0Z7iw6hLfAeAypvWKjPoR5PPV81UtmKTU
-          16Mlzx82usJckXFGidFJ+pq5Lrg9UG5FfYxgLnwfA0njm2YJCs7YD2PhHQSqjMsIhlQvxnu5OoJf
-          aRi+mL9LwH/GN1NEPJGTvTzMTvQKAG6PpeiQcBXg4iPe2dZNvRmoKjk9U+fNTyWQw94kT7NIAwKv
-          STE8MBcGCSqGSIb3DQEJFDEKHggAawBlAHkAMDAhBgkqhkiG9w0BCRUxFAQSVGltZSAxNzk0Nzkx
-          OTI5NDYyMIID4QYJKoZIhvcNAQcGoIID0jCCA84CAQAwggPHBgkqhkiG9w0BBwEwZgYJKoZIhvcN
-          AQUNMFkwOAYJKoZIhvcNAQUMMCsEFN7lViuKezr0RSmDpk02uZRf/tbyAgInEAIBIDAMBggqhkiG
-          9w0CCQUAMB0GCWCGSAFlAwQBKgQQwdauuIMQnD5BCJTnQQ3//ICCA1ATDE1k0kW2aebsdE8FToHd
-          y5rEBV0VFJe7Ht92at60IrASqarJMJxdGj+4M05GvKex5K6qZmOoILIcvT0FOBG+0BQD11s+0mKb
-          EhetjHKhwEwib+FvF91WZBn+Z7PgUHJ5biq20l/mQAzc3J3sywx6Y5JG08zqx4tYiy7viWjx9+Vw
-          t38oo1WFMT4c0L62KeSBMcN/EWC88YA5H0Cu5/uGg6jzLDMALOOFwMRhoM4mAppjQ7ui7oqj6scI
-          AuRMe+EYuh4oVQoKD6CewHGNy5azzrgZjpgY4PxldO3dUAODeWrllpPFu5pMurFjmxDZFx63jqYP
-          4umHMfp54iLGNiYEvX/GlurK0PPyV+TVoIpZmPk+D9Idr2+gF6cwQv0O/O0pckECScqHx3G9Cd1P
-          Zne5noSLM+TyzCxmCgWkIuzuXpvHlXbrh2cbFDT/93tbOLIM2hsnUeOysvHmzonk8I6k9pAdFQfF
-          FrnYeboapeJBfuXoYgpyQODxm0jQm6LLBPzx2rijzCHt/ON/UcZ7JCKzFaog4iealTyZwsJtC9II
-          mfJAWUEO+pu2jjY1yN5kWydR2o/cwd42ZlIX58cqWDQ0xRNisdN8nnRDKwx69cFpGdeegjPmzKvK
-          A+ElF/UKtWVKwt0MvQ6Hq76/uYtE6lNDI/TmApgtGwwTKoHZk39CxsKNeAPksBjq8ry6n1M6j6BU
-          u6rB5S1oDmn8Ppx+5fMzGX6I5kZdZJsRiVC8c75QMrCaZwcO/5HE77mcIyaVlFck01IZR5u+48G2
-          n6OMn80XgBHCGtbes/8R4Y96+0UCmYxcZqxWe0Hos8lIFc7ujxGYGqzNsirHGQXYaVDa68BzTwuA
-          ifph5sidTkJ9bCDoFcmYulhjtyLcie/hA4vjxamLkdohQz90yOaLLd96djRffDv5Scj7NE0jAmbQ
-          Jk1ooXcT8poIjC3xv0osL4stqFV2vVb3Rs7XUWhP5H772yUveKrNYq/tmMmtlw97Ful7WI1v+90u
-          gdGbuWGnJSqoTdkMgzAP0fCysVZZwVF4cYUbCb1DZohH4jtQ1Ge1ghKsO1nJGz7Kn+f1kO/5Z6Tg
-          bSZz5SA7VKldZ+PSRiSf9mKvspEHTWsxCc9mXc4oZCOimDBNMDEwDQYJYIZIAWUDBAIBBQAEIID7
-          FYGj6j/RDVWtXz1kTmF3j0S2e32fMcjT7dri+RHhBBRhyLigf7ycv+Gj/tFMt+pENLvgjAICJxA=
-          KEY
-      - name: Build release APK
-        working-directory: ScreenPen
-        run: gradle assembleRelease --no-daemon
-      - name: Build debug APK
-        continue-on-error: true
-        working-directory: ScreenPen
-        run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Penta-APK
-          if-no-files-found: warn
-          path: |
-            ScreenPen/app/build/outputs/apk/release/app-release.apk
-            ScreenPen/app/build/outputs/apk/debug/app-debug.apk
+                  box.background = r
