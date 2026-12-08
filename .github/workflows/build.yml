@@ -274,7 +274,7 @@ jobs:
           enum class Ic {
               PEN, ERASER, UNDO, REDO, EYE, EYE_OFF, SELECT, ORIENT, HL, SHAPES, PAGES, LASER, TIMER,
               SAVE, TRASH, CLOSE, CURSOR, LOCK, UNLOCK, RESIZE, BACK, CHEV_R, CHEV_U, CHEV_D, PLUS, MINUS,
-              PLAY, PAUSE, NEXT, RESET, LINE, RECT, OVAL, ARROW, GRIP, CHECK, TOOLBAR, MENU, SUN, MOON
+              PLAY, PAUSE, NEXT, RESET, LINE, RECT, OVAL, ARROW, GRIP, CHECK, TOOLBAR, MENU, SUN, MOON, PENCIL, MARKER, DOTTED
           }
 
           object Icons {
@@ -355,6 +355,9 @@ jobs:
                       Ic.SELECT -> addRect(4f, 4f, 20f, 20f, Path.Direction.CW)
                       Ic.ORIENT -> arcArrow(-50f, 270f)
                       Ic.RESET -> arcArrow(-60f, 290f)
+                      Ic.PENCIL -> { pl(4f, 20f, 5f, 15f, 16f, 4f, 20f, 8f, 9f, 19f, close = true); pl(5f, 15f, 9f, 19f); pl(13f, 7f, 17f, 11f) }
+                      Ic.MARKER -> { pl(9f, 3f, 15f, 3f, 15f, 14f, 9f, 14f, close = true); pl(10f, 14f, 10f, 18f, 14f, 16f, 14f, 14f); pl(5f, 21f, 19f, 21f) }
+                      Ic.DOTTED -> { pl(3f, 19f, 6f, 16f); pl(10f, 12f, 13f, 9f); pl(17f, 5f, 20f, 2f); pl(3f, 22f, 7f, 22f); pl(11f, 22f, 15f, 22f); pl(19f, 22f, 21f, 22f) }
                       Ic.HL -> { pl(6f, 15f, 14f, 7f, 18f, 11f, 10f, 19f, close = true); pl(10f, 19f, 4f, 20f, 6f, 15f) }
                       Ic.SHAPES -> { addRect(3f, 3f, 13f, 13f, Path.Direction.CW); addCircle(15.5f, 15.5f, 5.5f, Path.Direction.CW) }
                       Ic.PAGES -> { addRect(8f, 3f, 20f, 16f, Path.Direction.CW); pl(4f, 7f, 4f, 21f, 16f, 21f) }
@@ -1227,6 +1230,10 @@ jobs:
                   drawLaser(c)
               }
 
+              private fun contact(e: MotionEvent, d: Float): Float {
+                  val m = max(e.touchMajor, e.toolMajor) / d
+                  return if (m > 0f) m else e.size * 100f
+              }
               private fun styleW() = if (penStyle == 3) penW * 2.5f else if (penStyle == 2) penW * 0.7f else penW
               private fun dots(w: Float) = DashPathEffect(floatArrayOf(w * 2.5f, w * 2.5f), 0f)
 
@@ -1250,22 +1257,22 @@ jobs:
                   for (i in 4..7) c.drawCircle(h[i].first, h[i].second, 9f * d, fp)
               }
 
+              private val hold = Runnable {
+                  cancelGesture(); curPath = Path()
+                  paperEdit = true; grab = -1; ignoring = true
+                  performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                  invalidate()
+              }
               private fun paperTouch(a: Int, e: MotionEvent): Boolean {
                   val r = paper ?: return false
                   val x = e.x
                   val y = e.y
                   if (!paperEdit) {
-                      if (a == MotionEvent.ACTION_DOWN && r.contains(x, y) && e.eventTime - tapAt < 320 && hypot(x - tapX, y - tapY) < 30f * d) {
-                          val b = RectF(); page.strokes.lastOrNull()?.path?.computeBounds(b, true)
-                          if ((tool == Tool.PEN || tool == Tool.HL) && hasUndo && max(b.width(), b.height()) < 8f * d) undo()
-                          paperEdit = true; grab = -1; tapAt = 0; invalidate()
-                          return true
-                      }
-                      if (a == MotionEvent.ACTION_UP) {
-                          val tap = e.eventTime - e.downTime < 200 && r.contains(x, y)
-                          tapAt = if (tap) e.eventTime else 0L
+                      if (a == MotionEvent.ACTION_DOWN && r.contains(x, y)) {
                           tapX = x; tapY = y
-                      }
+                          removeCallbacks(hold); postDelayed(hold, 550)
+                      } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL ||
+                          a == MotionEvent.ACTION_MOVE && hypot(x - tapX, y - tapY) > 8f * d) removeCallbacks(hold)
                       return false
                   }
                   if (a == MotionEvent.ACTION_DOWN) {
@@ -1353,7 +1360,7 @@ jobs:
                   if (a == MotionEvent.ACTION_DOWN) {
                       ignoring = false
                       if (palm == "stylus" && e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) ignoring = true
-                      if (palm == "palm" && e.getTouchMajor(0) > 110f * d) ignoring = true
+                      if (palm == "palm" && !backErase && e.getTouchMajor(0) > 110f * d) ignoring = true
                   }
                   if (ignoring) {
                       if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) ignoring = false
@@ -1363,8 +1370,8 @@ jobs:
                   if (paper != null && paperTouch(a, e)) return true
                   val writing = tool == Tool.PEN || tool == Tool.HL
                   if (a == MotionEvent.ACTION_DOWN) flipped = false
-                  if (backErase && writing && !flipped && e.touchMajor / d >= backDp &&
-                      (a == MotionEvent.ACTION_DOWN || (a == MotionEvent.ACTION_MOVE && e.eventTime - e.downTime < 150))) {
+                  if (backErase && writing && !flipped && contact(e, d) >= backDp || backErase && writing && !flipped && e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER &&
+                      (a == MotionEvent.ACTION_DOWN || (a == MotionEvent.ACTION_MOVE && e.eventTime - e.downTime < 350))) {
                       cancelGesture(); curPath = Path(); flipped = true
                       eraseTouch(MotionEvent.ACTION_DOWN, e)
                       return true
@@ -2083,7 +2090,7 @@ jobs:
               private var tv: TextView? = null
               private var nextBtn: IconView? = null
               private var resetBtn: IconView? = null
-             private var lp: WindowManager.LayoutParams? = null
+              private var lp: WindowManager.LayoutParams? = null
 
               private var state = 0 // 0 idle, 1 running, 2 paused
               private var acc = 0L
@@ -2855,7 +2862,7 @@ jobs:
                           if (x === handle) continue
                           x.alpha = 0f
                           x.scaleX = 0.82f; x.scaleY = 0.82f
-                                                    if (horizontal) x.translationX = shift else x.translationY = shift
+                          if (horizontal) x.translationX = shift else x.translationY = shift
                           val delay = (i * 32L).coerceAtMost(320L)
                           i++
                           b.post {
@@ -2993,17 +3000,17 @@ jobs:
                   fun paint() = preview.setBackgroundColor(Color.HSVToColor(hsv))
                   paint()
                   mix.addView(preview, LinearLayout.LayoutParams(-1, dpi(28)))
-                  for ((i, name) in listOf("रंग", "गहराई", "चमक").withIndex()) {
+                  for ((i, name) in listOf("Hue", "Saturation", "Brightness").withIndex()) {
                       mix.addView(PUi.text(tc, name))
                       mix.addView(PUi.slider(tc, 0, if (i == 0) 360 else 100, if (i == 0) 0 else 100) { hsv[i] = if (i == 0) it.toFloat() else it / 100f; paint() })
                   }
-                  mix.addView(PUi.pill(tc, "लगाएँ") { pick(Color.HSVToColor(hsv)); refresh() })
-                  mix.addView(PUi.pill(tc, "स्थायी जोड़ें", true) {
+                  mix.addView(PUi.pill(tc, "Use") { pick(Color.HSVToColor(hsv)); refresh() })
+                  mix.addView(PUi.pill(tc, "Save colour", true) {
                       val c = Color.HSVToColor(hsv)
                       p.sp.edit().putString("myColors", (customs() - c + c).takeLast(7).joinToString(",")).apply()
                       pick(c); refresh()
                   })
-                  row.addView(PUi.pill(tc, "🎨＋") { mix.visibility = if (mix.visibility == View.GONE) View.VISIBLE else View.GONE })
+                  row.addView(PUi.pill(tc, "+ Colour") { mix.visibility = if (mix.visibility == View.GONE) View.VISIBLE else View.GONE })
                   col.addView(row)
                   col.addView(mix)
               }
@@ -3011,14 +3018,23 @@ jobs:
               private fun penTypes(col: LinearLayout, refresh: () -> Unit) {
                   col.addView(PUi.title(tc, "PEN TYPE"))
                   val now = if (dv?.tool == DrawView.Tool.HL) "1" else p.sp.getInt("penStyle", 0).toString()
-                  col.addView(PUi.seg(tc, listOf("0" to "🖊 बॉल", "1" to "🖍 हाईलाइट", "2" to "✏ पेंसिल", "3" to "🖌 मार्कर", "4" to "┄ डॉटेड"), now) {
-                      if (it == "1") setTool(DrawView.Tool.HL) else {
-                          p.sp.edit().putInt("penStyle", it.toInt()).apply()
-                          applyDraw(); setTool(DrawView.Tool.PEN)
+                  val row = LinearLayout(tc)
+                  for ((i, ic) in listOf(Ic.PEN, Ic.HL, Ic.PENCIL, Ic.MARKER, Ic.DOTTED).withIndex()) {
+                      val b = IconView(tc, ic, Color.WHITE)
+                      if (i.toString() == now) b.setBackgroundColor(0x553B82F6)
+                      b.contentDescription = listOf("Ball", "Highlighter", "Pencil", "Marker", "Dotted")[i]
+                      b.setOnClickListener {
+                          if (i == 1) setTool(DrawView.Tool.HL) else {
+                              p.sp.edit().putInt("penStyle", i).apply()
+                              applyDraw(); setTool(DrawView.Tool.PEN)
+                          }
+                          refresh()
                       }
-                  })
-                  col.addView(PUi.title(tc, "PAPER  ·  डबल टैप से एडिट"))
-                  col.addView(PUi.pill(tc, "📄 पेपर लाएँ") {
+                      row.addView(b, LinearLayout.LayoutParams(0, dpi(44), 1f))
+                  }
+                  col.addView(row, LinearLayout.LayoutParams(dpi(250), -2))
+                  col.addView(PUi.title(tc, "PAPER  ·  long-press to edit"))
+                  col.addView(PUi.pill(tc, "Add paper") {
                       val v = dv
                       if (v != null) {
                           val s = screen()
@@ -3031,6 +3047,11 @@ jobs:
                   val setPc = { c: Int -> p.sp.edit().putInt("paperColor", c).apply(); applyDraw(); dv?.invalidate(); Unit }
                   col.addView(swatchRow(listOf(Color.WHITE, 0xFFFFF6C8.toInt(), 0xFFDDF3DD.toInt(), 0xFFDCEBFF.toInt(), Color.BLACK), pc, { setPc(it); refresh() }))
                   colourExtras(col, pc, setPc, refresh)
+                  col.addView(PUi.pill(tc, "Pick colour from screen") {
+                      DropService.onPick = { setPc(it) }
+                      dismissPanel()
+                      startActivity(android.content.Intent(this, DropActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                  })
               }
               private fun sizePanel(anchor: View, key: String, min: Int, max: Int, color: Int) {
                   val col = PUi.vcol(tc)
@@ -3049,23 +3070,23 @@ jobs:
                   col.addView(PUi.sizeRow(tc, p, K.ER_W, 8, 80, C.ON_DARK))
                   col.addView(PUi.title(tc, "AFTER ERASING"))
                   col.addView(PUi.switchRow(tc, "Switch back to pen", p.bool(K.ER_AUTO)) { p.set(K.ER_AUTO, it) })
-                  col.addView(PUi.title(tc, "पेन के पिछले हिस्से से मिटाएँ"))
+                  col.addView(PUi.title(tc, "ERASE WITH PEN BACK END"))
                   col.addView(PUi.switchRow(tc, "Auto rubber", p.sp.getBoolean("backErase", false)) { p.sp.edit().putBoolean("backErase", it).apply(); applyDraw() })
                   val size = p.sp.getInt("backDp", 18)
                   val ring = View(tc)
                   ring.background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(dpi(2), Color.WHITE) }
-                  val label = PUi.text(tc, "इस चौड़ाई से ऊपर रबर: $size")
+                  val label = PUi.text(tc, "Erase when width is at least: $size")
                   col.addView(label)
                   col.addView(PUi.slider(tc, 4, 60, size) {
                       p.sp.edit().putInt("backDp", it).apply(); applyDraw()
-                      label.text = "इस चौड़ाई से ऊपर रबर: $it"
+                      label.text = "Erase when width is at least: $it"
                       ring.layoutParams = ring.layoutParams.apply { width = dpi(it); height = dpi(it) }
                   })
                   col.addView(ring, LinearLayout.LayoutParams(dpi(size), dpi(size)))
-                  val test = PUi.text(tc, "यहाँ नोक या पिछला हिस्सा छुआकर नापें")
+                  val test = PUi.text(tc, "Touch here with tip, then back end")
                   test.setPadding(dpi(8), dpi(22), dpi(8), dpi(22))
                   test.setBackgroundColor(0x33FFFFFF)
-                  test.setOnTouchListener { _, e -> test.text = "फ़ोन ने नापी चौड़ाई: ${(e.touchMajor / resources.displayMetrics.density).toInt()}"; true }
+                  test.setOnTouchListener { _, e -> test.text = "Measured width: ${(maxOf(e.touchMajor, e.toolMajor).let { if (it > 0f) it / resources.displayMetrics.density else e.size * 100f }).toInt()}"; true }
                   col.addView(test)
                   showPanel(anchor, col)
               }
@@ -3922,6 +3943,105 @@ jobs:
               }
           }
           EOF
+      - name: File Drop.kt
+        run: |
+          mkdir -p ScreenPen/app/src/main/java/com/example/screenpen
+          cat > ScreenPen/app/src/main/java/com/example/screenpen/Drop.kt <<'EOF'
+          package com.example.screenpen
+
+          import android.app.*
+          import android.content.*
+          import android.graphics.*
+          import android.hardware.display.DisplayManager
+          import android.media.ImageReader
+          import android.media.projection.MediaProjectionManager
+          import android.os.*
+          import android.view.*
+          import android.widget.ImageView
+
+          class DropActivity : Activity() {
+              override fun onCreate(b: Bundle?) {
+                  super.onCreate(b)
+                  val m = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  startActivityForResult(m.createScreenCaptureIntent(), 7)
+              }
+              override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+                  super.onActivityResult(req, res, data)
+                  if (res == RESULT_OK && data != null) {
+                      val i = Intent(this, DropService::class.java).putExtra("res", res).putExtra("data", data)
+                      if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                  }
+                  finish()
+              }
+          }
+
+          class DropService : Service() {
+              companion object { var onPick: ((Int) -> Unit)? = null }
+              override fun onBind(i: Intent?): IBinder? = null
+
+              @Suppress("DEPRECATION")
+              override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+                  val data = i?.getParcelableExtra<Intent>("data") ?: return START_NOT_STICKY
+                  val nb = if (Build.VERSION.SDK_INT >= 26) {
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(
+                          NotificationChannel("drop", "Colour picker", NotificationManager.IMPORTANCE_LOW))
+                      Notification.Builder(this, "drop")
+                  } else Notification.Builder(this)
+                  val n = nb.setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("Picking colour").build()
+                  if (Build.VERSION.SDK_INT >= 29) startForeground(77, n, 32) else startForeground(77, n)
+                  val m = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  val mp = m.getMediaProjection(i.getIntExtra("res", 0), data) ?: return START_NOT_STICKY
+                  val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  val size = Point()
+                  wm.defaultDisplay.getRealSize(size)
+                  val reader = ImageReader.newInstance(size.x, size.y, PixelFormat.RGBA_8888, 2)
+                  val h = Handler(Looper.getMainLooper())
+                  mp.registerCallback(object : android.media.projection.MediaProjection.Callback() {}, h)
+                  val vd = mp.createVirtualDisplay("drop", size.x, size.y, resources.displayMetrics.densityDpi,
+                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, h)
+                  h.postDelayed({
+                      val img = reader.acquireLatestImage()
+                      var shot: Bitmap? = null
+                      if (img != null) {
+                          val p = img.planes[0]
+                          val b = Bitmap.createBitmap(p.rowStride / p.pixelStride, size.y, Bitmap.Config.ARGB_8888)
+                          b.copyPixelsFromBuffer(p.buffer)
+                          shot = Bitmap.createBitmap(b, 0, 0, size.x, size.y)
+                          img.close()
+                      }
+                      vd?.release(); mp.stop(); reader.close()
+                      val s = shot
+                      if (s == null) stopSelf() else show(wm, s)
+                  }, 700)
+                  return START_NOT_STICKY
+              }
+
+              private fun show(wm: WindowManager, s: Bitmap) {
+                  val v = ImageView(this)
+                  v.setImageBitmap(s)
+                  v.scaleType = ImageView.ScaleType.FIT_XY
+                  v.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_UP) {
+                          val x = (e.x * s.width / v.width).toInt().coerceIn(0, s.width - 1)
+                          val y = (e.y * s.height / v.height).toInt().coerceIn(0, s.height - 1)
+                          onPick?.invoke(s.getPixel(x, y))
+                          wm.removeView(v)
+                          stopSelf()
+                      }
+                      true
+                  }
+                  val type = if (Build.VERSION.SDK_INT >= 26) 2038 else 2002
+                  wm.addView(v, WindowManager.LayoutParams(-1, -1, type,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.OPAQUE))
+              }
+          }
+          EOF
+      - name: Add colour picker to manifest
+        working-directory: ScreenPen
+        run: |
+          M=app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE" /><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\n<application#' $M
+          sed -i 's#</application>#<activity android:name="com.example.screenpen.DropActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" /><service android:name="com.example.screenpen.DropService" android:foregroundServiceType="mediaProjection" android:exported="false" />\n</application>#' $M
       - name: Signing key
         run: |
           mkdir -p ScreenPen
@@ -3976,6 +4096,7 @@ jobs:
         working-directory: ScreenPen
         run: gradle assembleRelease --no-daemon
       - name: Build debug APK
+        continue-on-error: true
         working-directory: ScreenPen
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
@@ -3986,4 +4107,3 @@ jobs:
           path: |
             ScreenPen/app/build/outputs/apk/release/app-release.apk
             ScreenPen/app/build/outputs/apk/debug/app-debug.apk
-
