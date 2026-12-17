@@ -333,7 +333,7 @@ jobs:
 
               private fun build(ic: Ic): Path = Path().apply {
                   when (ic) {
-                      Ic.PEN -> { pl(4f, 20f, 5f, 15f, 16f, 4f, 20f, 8f, 9f, 19f, close = true); pl(14f, 6f, 18f, 10f) }
+                      Ic.PEN -> { pl(14f, 3f, 21f, 10f, 10f, 21f, 3f, 21f, 3f, 14f, close = true); pl(11f, 6f, 18f, 13f); pl(18f, 3f, 21f, 6f) }
                       Ic.ERASER -> { pl(5f, 14f, 14f, 5f, 20f, 11f, 11f, 20f, close = true); pl(9.5f, 9.5f, 15.5f, 15.5f); pl(11f, 20f, 20f, 20f) }
                       Ic.UNDO, Ic.REDO -> {
                           pl(9f, 14f, 4f, 9f, 9f, 4f)
@@ -355,10 +355,10 @@ jobs:
                       Ic.SELECT -> addRect(4f, 4f, 20f, 20f, Path.Direction.CW)
                       Ic.ORIENT -> arcArrow(-50f, 270f)
                       Ic.RESET -> arcArrow(-60f, 290f)
-                      Ic.PENCIL -> { pl(4f, 20f, 5f, 15f, 16f, 4f, 20f, 8f, 9f, 19f, close = true); pl(5f, 15f, 9f, 19f); pl(13f, 7f, 17f, 11f) }
-                      Ic.MARKER -> { pl(9f, 3f, 15f, 3f, 15f, 14f, 9f, 14f, close = true); pl(10f, 14f, 10f, 18f, 14f, 16f, 14f, 14f); pl(5f, 21f, 19f, 21f) }
-                      Ic.DOTTED -> { pl(3f, 19f, 6f, 16f); pl(10f, 12f, 13f, 9f); pl(17f, 5f, 20f, 2f); pl(3f, 22f, 7f, 22f); pl(11f, 22f, 15f, 22f); pl(19f, 22f, 21f, 22f) }
-                      Ic.HL -> { pl(6f, 15f, 14f, 7f, 18f, 11f, 10f, 19f, close = true); pl(10f, 19f, 4f, 20f, 6f, 15f) }
+                      Ic.PENCIL -> { pl(3f, 21f, 5f, 15f, 9f, 19f, close = true); pl(5f, 15f, 15f, 5f, 19f, 9f, 9f, 19f); pl(12f, 8f, 16f, 12f); pl(15f, 5f, 17f, 3f, 21f, 7f, 19f, 9f) }
+                      Ic.MARKER -> { pl(8f, 2f, 16f, 2f, 16f, 11f, 8f, 11f, close = true); pl(9f, 11f, 15f, 11f, 13f, 17f, 11f, 17f, close = true); pl(8f, 6f, 16f, 6f); pl(4f, 21f, 20f, 21f) }
+                      Ic.DOTTED -> { pl(14f, 3f, 20f, 9f, 11f, 18f, 6f, 18f, 6f, 13f, close = true); pl(3f, 22f, 5f, 22f); pl(8f, 22f, 10f, 22f); pl(13f, 22f, 15f, 22f); pl(18f, 22f, 20f, 22f) }
+                      Ic.HL -> { pl(6f, 14f, 14f, 6f, 19f, 11f, 11f, 19f, close = true); pl(11f, 19f, 4f, 19f, 6f, 14f); pl(3f, 22f, 21f, 22f); pl(3f, 21f, 21f, 21f) }
                       Ic.SHAPES -> { addRect(3f, 3f, 13f, 13f, Path.Direction.CW); addCircle(15.5f, 15.5f, 5.5f, Path.Direction.CW) }
                       Ic.PAGES -> { addRect(8f, 3f, 20f, 16f, Path.Direction.CW); pl(4f, 7f, 4f, 21f, 16f, 21f) }
                       Ic.LASER -> {
@@ -678,7 +678,7 @@ jobs:
                       K.TM_FX to true, K.TM_VIB to true, K.TM_VIB_STR to 3, K.TM_SHOW_RESET to true,
                       K.THEME to "light",
                       K.PG_X to 24, K.PG_Y to 330, K.TM_ROUND to 85,
-                      K.PG_OUTLINE to true, K.PG_BG to 0xFF1E2430.toInt(), K.PG_BG_ALPHA to 0
+                      K.PG_OUTLINE to true, "tbIconColor" to 0xFFFFFFFF.toInt(), "tbIconAlpha" to 100, "selColor" to 0xFFFFB020.toInt(), "tbRadius" to 22, K.PG_BG to 0xFF1E2430.toInt(), K.PG_BG_ALPHA to 0
                   )
 
                   val ITEMS: List<Item> = listOf(
@@ -1447,10 +1447,70 @@ jobs:
                   curPath.lineTo(cur.a[2], cur.a[3])
               }
 
+              var gErase = true
+              var gSelect = true
+              var gInf = true
+              var gM = true
+              var onGesture: ((String) -> Unit)? = null
+
+              private fun swings(v: FloatArray, thr: Float): Int {
+                  var dir = 0; var ext = v[0]; var c = 0
+                  for (x in v) {
+                      if (dir == 0) { if (x - ext > thr) { dir = 1; ext = x } else if (ext - x > thr) { dir = -1; ext = x } }
+                      else if (dir == 1) { if (x > ext) ext = x else if (ext - x > thr) { dir = -1; ext = x; c++ } }
+                      else { if (x < ext) ext = x else if (x - ext > thr) { dir = 1; ext = x; c++ } }
+                  }
+                  return c
+              }
+
+              private fun cross(px: Float, py: Float, qx: Float, qy: Float, rx: Float, ry: Float) = (qx - px) * (ry - py) - (qy - py) * (rx - px)
+
+              private fun gesture(): Boolean {
+                  if (!gErase && !gSelect && !gInf && !gM) return false
+                  val a = cur.toArray()
+                  if (a.size < 24) return false
+                  val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+                  for (i in 0 until a.size / 2) {
+                      if (xs.isEmpty() || hypot(a[2 * i] - xs.last(), a[2 * i + 1] - ys.last()) > 8f * d) { xs.add(a[2 * i]); ys.add(a[2 * i + 1]) }
+                  }
+                  val n = xs.size
+                  if (n < 8) return false
+                  val l = xs.minOrNull()!!; val r = xs.maxOrNull()!!; val t = ys.minOrNull()!!; val b = ys.maxOrNull()!!
+                  val w = r - l; val h = b - t; val big = max(w, h)
+                  if (big < 50f * d) return false
+                  var net = 0.0; var ab = 0.0
+                  for (i in 1 until n - 1) {
+                      val ux = xs[i] - xs[i - 1]; val uy = ys[i] - ys[i - 1]; val vx = xs[i + 1] - xs[i]; val vy = ys[i + 1] - ys[i]
+                      val g = Math.atan2((ux * vy - uy * vx).toDouble(), (ux * vx + uy * vy).toDouble())
+                      net += g; ab += Math.abs(g)
+                  }
+                  var cr = 0
+                  for (i in 0 until n - 1) for (j in i + 2 until n - 1) {
+                      if (cross(xs[i], ys[i], xs[i + 1], ys[i + 1], xs[j], ys[j]) * cross(xs[i], ys[i], xs[i + 1], ys[i + 1], xs[j + 1], ys[j + 1]) < 0 &&
+                          cross(xs[j], ys[j], xs[j + 1], ys[j + 1], xs[i], ys[i]) * cross(xs[j], ys[j], xs[j + 1], ys[j + 1], xs[i + 1], ys[i + 1]) < 0) cr++
+                  }
+                  val closed = hypot(xs[0] - xs[n - 1], ys[0] - ys[n - 1]) < 0.3f * big
+                  if (gInf && cr >= 1 && Math.abs(net) < 2.2 && ab > 7.0 && min(w, h) < 0.85f * big) { onGesture?.invoke("pen"); return true }
+                  if ((gErase || gSelect) && closed && Math.abs(net) > 4.7 && ab < 8.5 && min(w, h) > 0.4f * big) {
+                      val box = RectF(l, t, r, b)
+                      box.inset(-0.2f * big, -0.2f * big)
+                      val inside = page.strokes.filter { box.contains(it.bounds) }
+                      if (inside.isNotEmpty() && gSelect) { setSelectionWhole(inside); onGesture?.invoke("select"); return true }
+                      if (inside.isEmpty() && gErase) { onGesture?.invoke("erase"); return true }
+                      return false
+                  }
+                  if (gM && cr == 0) {
+                      val sx = swings(xs.toFloatArray(), 0.2f * w); val sy = swings(ys.toFloatArray(), 0.2f * h)
+                      if (sx >= 3 || sy >= 3 || (big > 160f * d && (sx >= 2 || sy >= 2))) { onGesture?.invoke("arrow"); return true }
+                  }
+                  return false
+              }
+
               private fun finishPen(ok: Boolean) {
                   removeCallbacks(holdRun)
                   if (gesture != 1) return
                   gesture = 0
+                  if (ok && (tool == Tool.PEN || tool == Tool.HL) && gesture()) { curPath = Path(); invalidate(); return }
                   if (ok && cur.n >= 2) {
                       val hl = tool == Tool.HL
                       page.strokes.add(Stroke(if (hl) 1 else penStyle, penColor, if (hl) hlW else styleW(), cur.toArray()))
@@ -2522,7 +2582,8 @@ jobs:
 
               private var interact = true // starts as the arrow; the user picks the pen first
               private var hidden = false
-              private var collapsed = false
+              private var collapsed = true
+              private var revealed = false
               private var orient = "h"
               private var lastTool = DrawView.Tool.PEN
               private var undoView: View? = null
@@ -2582,6 +2643,12 @@ jobs:
 
                   val v = DrawView(this)
                   v.doc = doc
+                  v.onGesture = { g -> handler.post { when (g) {
+                      "select" -> setTool(DrawView.Tool.SELECT)
+                      "erase" -> setTool(DrawView.Tool.ERASER)
+                      "pen" -> setTool(DrawView.Tool.PEN)
+                      else -> { dv?.clearSel(); interact = true; updateTouchMode(); rebuildSoon() }
+                  } } }
                   v.onCommit = { scheduleSave(); handler.post { refreshUndo() } }
                   v.onEraseDone = { if (p.bool(K.ER_AUTO)) handler.post { setTool(lastTool) } }
                   dv = v
@@ -2598,11 +2665,11 @@ jobs:
                       PixelFormat.TRANSLUCENT
                   )
                   wm.addView(v, drawParams)
+                  v.visibility = View.INVISIBLE
 
                   timer = TimerOverlay(this)
                   pagesBar = PagesOverlay(this)
-                  if (p.bool(K.TM_ON)) timer?.show()
-
+                  
                   val b = LinearLayout(this)
                   bar = b
                   barParams = WindowManager.LayoutParams(
@@ -2631,6 +2698,8 @@ jobs:
                   v.palm = p.str(K.PALM)
                   v.penStyle = p.sp.getInt("penStyle", 0)
                   v.backErase = p.sp.getBoolean("backErase", false)
+                  v.gErase = p.sp.getBoolean("gErase", true); v.gSelect = p.sp.getBoolean("gSelect", true)
+                  v.gInf = p.sp.getBoolean("gInf", true); v.gM = p.sp.getBoolean("gM", true)
                   v.backDp = p.sp.getInt("backDp", 18)
                   v.paperColor = p.sp.getInt("paperColor", Color.WHITE)
               }
@@ -2640,8 +2709,9 @@ jobs:
                   when (key) {
                       K.PEN_COLOR, K.PEN_W -> { applyDraw(); rebuildSoon(0) }
                       K.HL_W, K.ER_TYPE, K.ER_W, K.STRAIGHT, K.PALM -> applyDraw()
-                      K.TB_ITEMS, K.TB_SIZE, K.TB_ALPHA, K.TB_COLOR, K.TB_DIR, K.TB_FX, K.TB_VIB, K.TB_VIB_STR -> rebuildSoon(0)
-                      K.PG_OUTLINE, K.PG_BG, K.PG_BG_ALPHA -> pagesBar?.applyStyle()
+                      "tbIconColor", "tbIconAlpha", "selColor", "tbRadius", K.TB_ITEMS, K.TB_SIZE, K.TB_ALPHA, K.TB_COLOR, K.TB_DIR, K.TB_FX, K.TB_VIB, K.TB_VIB_STR -> rebuildSoon(0)
+                      "gErase", "gSelect", "gInf", "gM" -> applyDraw()
+                          K.PG_OUTLINE, K.PG_BG, K.PG_BG_ALPHA -> pagesBar?.applyStyle()
                       else -> if (key.startsWith("tm") && key != K.TM_X && key != K.TM_Y && key != K.TM_ON) timer?.applyStyle()
                   }
               }
@@ -2746,7 +2816,7 @@ jobs:
                   val up = p.str(K.TB_DIR) == "up"
                   b.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                   b.gravity = Gravity.CENTER
-                  b.background = roundBg(withAlpha(p.int(K.TB_COLOR), p.int(K.TB_ALPHA) * 255 / 100), dp(22f))
+                  b.background = roundBg(withAlpha(p.int(K.TB_COLOR), p.int(K.TB_ALPHA) * 255 / 100), dp(p.int("tbRadius").toFloat()))
                   b.setPadding(pad, pad, pad, pad)
 
                   val fx = p.bool(K.TB_FX)
@@ -2759,7 +2829,11 @@ jobs:
                   val hh = if (horizontal) cell else (cell * 0.78f).toInt()
                   handle.layoutParams = LinearLayout.LayoutParams(hw, hh)
                   attachDrag(handle, barParams, b, {
-                      handler.post { collapsed = !collapsed; if (!collapsed) animateIn = true; rebuildBar() }
+                      handler.post {
+                collapsed = !collapsed; if (!collapsed) animateIn = true
+                if (!collapsed && !revealed) { revealed = true; dv?.visibility = View.VISIBLE; if (p.bool(K.TM_ON)) timer?.show() }
+                rebuildBar()
+                          }
                   }, null) { savePos() }
                   views.add(handle)
 
@@ -2775,10 +2849,8 @@ jobs:
                           views.add(view)
                       }
 
-                      fun icon(ic: Ic, active: Boolean, tint: Int = C.ON_DARK): IconView =
-                          IconView(this, ic, if (active) 0xFFFFFFFF.toInt() else tint, 1.9f, 0.56f).also {
-                              if (active) it.background = roundBg(withAlpha(C.ACCENT, 190), dp(13f), C.ACCENT, dp(1.5f))
-                          }
+                      fun icon(ic: Ic, active: Boolean, tint: Int = withAlpha(p.int("tbIconColor"), p.int("tbIconAlpha") * 255 / 100)): IconView =
+                  IconView(this, ic, if (active) p.int("selColor") else tint, if (active) 2.5f else 1.9f, if (active) 0.72f else 0.56f)
 
                       // fixed: pen, eraser, undo. Pen shows an arrow while touches go to the app below;
                       // tap the pen again to switch between writing and the arrow.
@@ -2803,7 +2875,7 @@ jobs:
                               "size" -> add(DotView(this, 1, C.ON_DARK, p.int(K.PEN_W).toFloat()), { sizePanel(it, K.PEN_W, 1, 30, p.int(K.PEN_COLOR)) })
                               "hl" -> add(icon(Ic.HL, on(DrawView.Tool.HL)), { setTool(DrawView.Tool.HL) }, { sizePanel(it, K.HL_W, 8, 60, p.int(K.PEN_COLOR)) })
                               "shapes" -> add(icon(Ic.SHAPES, on(DrawView.Tool.SHAPE)), { shapesPanel(it) })
-                              "select" -> add(icon(Ic.SELECT, on(DrawView.Tool.SELECT)), { setTool(DrawView.Tool.SELECT) })
+                              "select" -> add(icon(Ic.SELECT, on(DrawView.Tool.SELECT)), { setTool(DrawView.Tool.SELECT) }, { selectPanel(it) })
                               "laser" -> add(icon(Ic.LASER, on(DrawView.Tool.LASER)), { setTool(DrawView.Tool.LASER) })
                               "eye" -> add(icon(if (hidden) Ic.EYE_OFF else Ic.EYE, hidden), {
                                   hidden = !hidden; dv?.hidden = hidden; updateTouchMode(); rebuildSoon()
@@ -3015,6 +3087,18 @@ jobs:
                   col.addView(mix)
               }
 
+              private fun gSwitch(col: LinearLayout, label: String, key: String) {
+                  col.addView(PUi.switchRow(tc, label, p.sp.getBoolean(key, true)) { p.sp.edit().putBoolean(key, it).apply(); applyDraw() })
+              }
+
+              private fun selectPanel(anchor: View) {
+                  val col = PUi.vcol(tc)
+                  col.minimumWidth = dpi(270)
+                  col.addView(PUi.title(tc, "SELECT"))
+                  gSwitch(col, "Circle around ink to select it", "gSelect")
+                  showPanel(anchor, col)
+              }
+
               private fun penTypes(col: LinearLayout, refresh: () -> Unit) {
                   col.addView(PUi.title(tc, "PEN TYPE"))
                   val now = if (dv?.tool == DrawView.Tool.HL) "1" else p.sp.getInt("penStyle", 0).toString()
@@ -3033,6 +3117,17 @@ jobs:
                       row.addView(b, LinearLayout.LayoutParams(0, dpi(44), 1f))
                   }
                   col.addView(row, LinearLayout.LayoutParams(dpi(250), -2))
+                  val lab = LinearLayout(tc)
+                  for (s in listOf("Ball", "Highlighter", "Pencil", "Marker", "Dotted")) {
+                      val tv = android.widget.TextView(tc)
+                      tv.text = s; tv.textSize = 9f; tv.gravity = android.view.Gravity.CENTER; tv.setTextColor(0xFF9AA4B8.toInt())
+                      tv.maxLines = 1
+                      lab.addView(tv, LinearLayout.LayoutParams(0, -2, 1f))
+                  }
+                  col.addView(lab, LinearLayout.LayoutParams(dpi(250), -2))
+                  col.addView(PUi.title(tc, "GESTURES"))
+                  gSwitch(col, "Draw infinity (8) to select Pen", "gInf")
+                  gSwitch(col, "Draw M to select Arrow", "gM")
                   col.addView(PUi.title(tc, "PAPER  ·  long-press to edit"))
                   col.addView(PUi.pill(tc, "Add paper") {
                       val v = dv
@@ -3070,6 +3165,7 @@ jobs:
                   col.addView(PUi.sizeRow(tc, p, K.ER_W, 8, 80, C.ON_DARK))
                   col.addView(PUi.title(tc, "AFTER ERASING"))
                   col.addView(PUi.switchRow(tc, "Switch back to pen", p.bool(K.ER_AUTO)) { p.set(K.ER_AUTO, it) })
+                  gSwitch(col, "Circle on empty area to Eraser", "gErase")
                   col.addView(PUi.title(tc, "ERASE WITH PEN BACK END"))
                   col.addView(PUi.switchRow(tc, "Auto rubber", p.sp.getBoolean("backErase", false)) { p.sp.edit().putBoolean("backErase", it).apply(); applyDraw() })
                   val size = p.sp.getInt("backDp", 18)
@@ -3640,8 +3736,12 @@ jobs:
                   segRow(l, "Starts as", K.START_ORIENT, listOf("h" to "Horizontal", "v" to "Vertical", "last" to "Last used"))
                   segRow(l, "Opens", K.TB_DIR, listOf("down" to "Downward", "up" to "Upward"))
                   sliderRow(l, "Button size", K.TB_SIZE, 32, 56, "dp")
-                  sliderRow(l, "Transparency", K.TB_ALPHA, 30, 100, "%")
+                  sliderRow(l, "Background opacity", K.TB_ALPHA, 0, 100, "%")
                   colorRow(l, "Toolbar colour", K.TB_COLOR)
+                  sliderRow(l, "Icon opacity", "tbIconAlpha", 10, 100, "%")
+                  colorRow(l, "Icon colour", "tbIconColor")
+                  colorRow(l, "Selected tool colour", "selColor")
+                  sliderRow(l, "Corner roundness", "tbRadius", 2, 30, "dp")
                   note(body, "Downward keeps the three-line handle at the top (left when horizontal) and opens the buttons after it. Upward keeps the handle at the bottom (right when horizontal) and opens the buttons before it.")
 
                   section(body, "Touch feedback")
