@@ -333,7 +333,7 @@ jobs:
 
               private fun build(ic: Ic): Path = Path().apply {
                   when (ic) {
-                      Ic.PEN -> { pl(14f, 3f, 21f, 10f, 10f, 21f, 3f, 21f, 3f, 14f, close = true); pl(11f, 6f, 18f, 13f); pl(18f, 3f, 21f, 6f) }
+                      Ic.PEN -> { pl(12f, 2f, 18f, 10f, 14f, 17f, 10f, 17f, 6f, 10f, close = true); pl(12f, 2f, 12f, 9f); pl(10f, 17f, 14f, 17f, 14f, 21f, 10f, 21f, close = true); pl(12f, 9f, 12f, 17f) }
                       Ic.ERASER -> { pl(5f, 14f, 14f, 5f, 20f, 11f, 11f, 20f, close = true); pl(9.5f, 9.5f, 15.5f, 15.5f); pl(11f, 20f, 20f, 20f) }
                       Ic.UNDO, Ic.REDO -> {
                           pl(9f, 14f, 4f, 9f, 9f, 4f)
@@ -1381,7 +1381,7 @@ jobs:
                       Tool.PEN, Tool.HL -> penTouch(a, e)
                       Tool.SHAPE -> shapeTouch(a, e)
                       Tool.ERASER -> eraseTouch(a, e)
-                      Tool.SELECT -> selectTouch(a, e)
+                      Tool.SELECT -> { val had = sel.isNotEmpty(); selectTouch(a, e); if (had && sel.isEmpty()) onSelEnd?.invoke() }
                       Tool.LASER -> laserTouch(a, e)
                   }
                   return true
@@ -1410,7 +1410,7 @@ jobs:
                           lastX = e.x; lastY = e.y; holdX = e.x; holdY = e.y
                           straight = false
                           before = ArrayList(page.strokes)
-                          gesture = 1
+                          gesture = 1; downMs = android.os.SystemClock.uptimeMillis()
                           invalidate()
                       }
                       MotionEvent.ACTION_MOVE -> if (gesture == 1) {
@@ -1465,43 +1465,66 @@ jobs:
 
               private fun cross(px: Float, py: Float, qx: Float, qy: Float, rx: Float, ry: Float) = (qx - px) * (ry - py) - (qy - py) * (rx - px)
 
-              private fun gesture(): Boolean {
-                  if (!gErase && !gSelect && !gInf && !gM) return false
-                  val a = cur.toArray()
-                  if (a.size < 24) return false
+              var downMs = 0L
+              var gMin = 70f
+              var gFast = 500f
+              var onSelEnd: (() -> Unit)? = null
+
+              fun classify(a: FloatArray, dur: Long): String? {
+                  if (a.size < 24 || dur <= 0) return null
                   val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+                  var len = 0f
                   for (i in 0 until a.size / 2) {
-                      if (xs.isEmpty() || hypot(a[2 * i] - xs.last(), a[2 * i + 1] - ys.last()) > 8f * d) { xs.add(a[2 * i]); ys.add(a[2 * i + 1]) }
+                      val x = a[2 * i]; val y = a[2 * i + 1]
+                      if (xs.isEmpty()) { xs.add(x); ys.add(y) } else {
+                          val dd = hypot(x - xs.last(), y - ys.last())
+                          if (dd > 8f * d) { len += dd; xs.add(x); ys.add(y) }
+                      }
                   }
                   val n = xs.size
-                  if (n < 8) return false
+                  if (n < 8) return null
                   val l = xs.minOrNull()!!; val r = xs.maxOrNull()!!; val t = ys.minOrNull()!!; val b = ys.maxOrNull()!!
                   val w = r - l; val h = b - t; val big = max(w, h)
-                  if (big < 50f * d) return false
+                  if (big < gMin * d) return null
+                  if (len / d / (dur / 1000f) < gFast) return null
                   var net = 0.0; var ab = 0.0
                   for (i in 1 until n - 1) {
                       val ux = xs[i] - xs[i - 1]; val uy = ys[i] - ys[i - 1]; val vx = xs[i + 1] - xs[i]; val vy = ys[i + 1] - ys[i]
                       val g = Math.atan2((ux * vy - uy * vx).toDouble(), (ux * vx + uy * vy).toDouble())
                       net += g; ab += Math.abs(g)
                   }
-                  var cr = 0
+                  var cr = 0; var crX = 0f
                   for (i in 0 until n - 1) for (j in i + 2 until n - 1) {
                       if (cross(xs[i], ys[i], xs[i + 1], ys[i + 1], xs[j], ys[j]) * cross(xs[i], ys[i], xs[i + 1], ys[i + 1], xs[j + 1], ys[j + 1]) < 0 &&
-                          cross(xs[j], ys[j], xs[j + 1], ys[j + 1], xs[i], ys[i]) * cross(xs[j], ys[j], xs[j + 1], ys[j + 1], xs[i + 1], ys[i + 1]) < 0) cr++
+                          cross(xs[j], ys[j], xs[j + 1], ys[j + 1], xs[i], ys[i]) * cross(xs[j], ys[j], xs[j + 1], ys[j + 1], xs[i + 1], ys[i + 1]) < 0) { cr++; crX = xs[i] }
+                  }
+                  if (cr == 1 && Math.abs(net) < 1.6 && ab > 6.0 && w >= 1.5f * h && crX > l + 0.3f * w && crX < r - 0.3f * w) return "infinity"
+                  if (Math.abs(net) > 11.0 && cr == 0) {
+                      val cx = xs.sum() / n; val cy = ys.sum() / n
+                      val q = n / 4
+                      var r1 = 0f; var r2 = 0f
+                      for (i in 0 until q) { r1 += hypot(xs[i] - cx, ys[i] - cy); r2 += hypot(xs[n - 1 - i] - cx, ys[n - 1 - i] - cy) }
+                      val ratio = r1 / max(r2, 1f)
+                      if (ratio > 1.8f || ratio < 0.55f) return "spiral"
                   }
                   val closed = hypot(xs[0] - xs[n - 1], ys[0] - ys[n - 1]) < 0.3f * big
-                  if (gInf && cr >= 1 && Math.abs(net) < 2.2 && ab > 7.0 && min(w, h) < 0.85f * big) { onGesture?.invoke("pen"); return true }
-                  if ((gErase || gSelect) && closed && Math.abs(net) > 4.7 && ab < 8.5 && min(w, h) > 0.4f * big) {
+                  if (closed && Math.abs(net) > 4.7 && ab < 8.5 && min(w, h) > 0.4f * big) return "circle"
+                  return null
+              }
+
+              private fun gesture(): Boolean {
+                  val a = cur.toArray()
+                  val k = classify(a, android.os.SystemClock.uptimeMillis() - downMs) ?: return false
+                  if (k == "infinity" && gInf) { onGesture?.invoke("pen"); return true }
+                  if (k == "spiral" && gM) { onGesture?.invoke("arrow"); return true }
+                  if (k == "circle" && (gErase || gSelect)) {
+                      var l = a[0]; var r = l; var t = a[1]; var b = t
+                      for (i in 0 until a.size / 2) { l = min(l, a[2 * i]); r = max(r, a[2 * i]); t = min(t, a[2 * i + 1]); b = max(b, a[2 * i + 1]) }
                       val box = RectF(l, t, r, b)
-                      box.inset(-0.2f * big, -0.2f * big)
+                      box.inset(-0.2f * max(r - l, b - t), -0.2f * max(r - l, b - t))
                       val inside = page.strokes.filter { box.contains(it.bounds) }
                       if (inside.isNotEmpty() && gSelect) { setSelectionWhole(inside); onGesture?.invoke("select"); return true }
                       if (inside.isEmpty() && gErase) { onGesture?.invoke("erase"); return true }
-                      return false
-                  }
-                  if (gM && cr == 0) {
-                      val sx = swings(xs.toFloatArray(), 0.2f * w); val sy = swings(ys.toFloatArray(), 0.2f * h)
-                      if (sx >= 3 || sy >= 3 || (big > 160f * d && (sx >= 2 || sy >= 2))) { onGesture?.invoke("arrow"); return true }
                   }
                   return false
               }
@@ -1690,8 +1713,10 @@ jobs:
               private fun selLocked() = sel.isNotEmpty() && sel.all { it.locked }
 
               fun clearSel() {
+                  val was = sel.isNotEmpty()
                   sel.clear(); selOutside.clear(); selSet.clear(); pieceMap.clear(); selMode = 0
                   invalidate()
+                  if (was) onSelEnd?.invoke()
               }
 
               /** Selects whole strokes that already live in the page. */
@@ -2584,6 +2609,36 @@ jobs:
               private var hidden = false
               private var collapsed = true
               private var revealed = false
+              private var preSel = DrawView.Tool.PEN
+              private var strip: View? = null
+
+              private fun stripOff() { strip?.let { try { wm.removeView(it) } catch (e: Exception) {} }; strip = null }
+
+              private fun updateStrip() {
+                  val want = interact && p.sp.getBoolean("gInf", true)
+                  if (!want) { stripOff(); return }
+                  if (strip != null) return
+                  val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+                  var t0 = 0L
+                  val s = object : View(this) {
+                      override fun onTouchEvent(e: MotionEvent): Boolean {
+                          if (e.action == MotionEvent.ACTION_DOWN) { xs.clear(); ys.clear(); t0 = e.eventTime }
+                          for (h in 0 until e.historySize) { xs.add(e.getHistoricalX(h)); ys.add(e.getHistoricalY(h)) }
+                          xs.add(e.x); ys.add(e.y)
+                          if (e.action == MotionEvent.ACTION_UP) {
+                              val a = FloatArray(xs.size * 2)
+                              for (i in xs.indices) { a[2 * i] = xs[i]; a[2 * i + 1] = ys[i] }
+                              if (dv?.classify(a, e.eventTime - t0) == "infinity") handler.post { setTool(DrawView.Tool.PEN) }
+                          }
+                          return true
+                      }
+                  }
+                  val lp = WindowManager.LayoutParams(dpi(p.sp.getInt("gStrip", 130)), -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+                  lp.gravity = Gravity.TOP or (if (p.sp.getString("gSide", "r") == "l") Gravity.START else Gravity.END)
+                  wm.addView(s, lp)
+                  strip = s
+              }
               private var orient = "h"
               private var lastTool = DrawView.Tool.PEN
               private var undoView: View? = null
@@ -2643,11 +2698,12 @@ jobs:
 
                   val v = DrawView(this)
                   v.doc = doc
+                  v.onSelEnd = { handler.post { if (p.sp.getBoolean("selBack", true) && !interact && dv?.tool == DrawView.Tool.SELECT) setTool(preSel) } }
                   v.onGesture = { g -> handler.post { when (g) {
                       "select" -> setTool(DrawView.Tool.SELECT)
                       "erase" -> setTool(DrawView.Tool.ERASER)
                       "pen" -> setTool(DrawView.Tool.PEN)
-                      else -> { dv?.clearSel(); interact = true; updateTouchMode(); rebuildSoon() }
+                      else -> { interact = true; dv?.clearSel(); updateTouchMode(); rebuildSoon() }
                   } } }
                   v.onCommit = { scheduleSave(); handler.post { refreshUndo() } }
                   v.onEraseDone = { if (p.bool(K.ER_AUTO)) handler.post { setTool(lastTool) } }
@@ -2685,6 +2741,7 @@ jobs:
                   rebuildBar()
                   wm.addView(b, barParams)
                   p.sp.registerOnSharedPreferenceChangeListener(this)
+                  handler.post { updateStrip() }
               }
 
               private fun applyDraw() {
@@ -2700,6 +2757,7 @@ jobs:
                   v.backErase = p.sp.getBoolean("backErase", false)
                   v.gErase = p.sp.getBoolean("gErase", true); v.gSelect = p.sp.getBoolean("gSelect", true)
                   v.gInf = p.sp.getBoolean("gInf", true); v.gM = p.sp.getBoolean("gM", true)
+                  v.gMin = p.sp.getInt("gMin", 70).toFloat(); v.gFast = p.sp.getInt("gFast", 500).toFloat()
                   v.backDp = p.sp.getInt("backDp", 18)
                   v.paperColor = p.sp.getInt("paperColor", Color.WHITE)
               }
@@ -2710,7 +2768,7 @@ jobs:
                       K.PEN_COLOR, K.PEN_W -> { applyDraw(); rebuildSoon(0) }
                       K.HL_W, K.ER_TYPE, K.ER_W, K.STRAIGHT, K.PALM -> applyDraw()
                       "tbIconColor", "tbIconAlpha", "selColor", "tbRadius", K.TB_ITEMS, K.TB_SIZE, K.TB_ALPHA, K.TB_COLOR, K.TB_DIR, K.TB_FX, K.TB_VIB, K.TB_VIB_STR -> rebuildSoon(0)
-                      "gErase", "gSelect", "gInf", "gM" -> applyDraw()
+                      "gErase", "gSelect", "gInf", "gM", "gMin", "gFast", "gStrip", "gSide" -> { applyDraw(); stripOff(); updateStrip() }
                           K.PG_OUTLINE, K.PG_BG, K.PG_BG_ALPHA -> pagesBar?.applyStyle()
                       else -> if (key.startsWith("tm") && key != K.TM_X && key != K.TM_Y && key != K.TM_ON) timer?.applyStyle()
                   }
@@ -2767,6 +2825,7 @@ jobs:
               }
 
               private fun updateTouchMode() {
+                  handler.post { updateStrip() }
                   val v = dv ?: return
                   val off = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                   drawParams.flags = if (interact || hidden) drawParams.flags or off else drawParams.flags and off.inv()
@@ -2775,6 +2834,7 @@ jobs:
 
               private fun setTool(t: DrawView.Tool) {
                   val v = dv ?: return
+                  if (t == DrawView.Tool.SELECT && v.tool != DrawView.Tool.SELECT) preSel = if (v.tool == DrawView.Tool.ERASER) lastTool else v.tool
                   v.tool = t
                   if (t != DrawView.Tool.ERASER) lastTool = t
                   interact = false
@@ -3096,6 +3156,7 @@ jobs:
                   col.minimumWidth = dpi(270)
                   col.addView(PUi.title(tc, "SELECT"))
                   gSwitch(col, "Circle around ink to select it", "gSelect")
+                  gSwitch(col, "Return to previous tool after use", "selBack")
                   showPanel(anchor, col)
               }
 
@@ -3126,8 +3187,15 @@ jobs:
                   }
                   col.addView(lab, LinearLayout.LayoutParams(dpi(250), -2))
                   col.addView(PUi.title(tc, "GESTURES"))
-                  gSwitch(col, "Draw infinity (8) to select Pen", "gInf")
-                  gSwitch(col, "Draw M to select Arrow", "gM")
+                  gSwitch(col, "Draw infinity sign to select Pen", "gInf")
+                  gSwitch(col, "Draw a spiral to select Arrow", "gM")
+                  col.addView(PUi.text(tc, "Minimum size (dp)"))
+                  col.addView(PUi.slider(tc, 40, 200, p.sp.getInt("gMin", 70)) { p.sp.edit().putInt("gMin", it).apply() })
+                  col.addView(PUi.text(tc, "Minimum speed (higher = draw faster)"))
+                  col.addView(PUi.slider(tc, 200, 1500, p.sp.getInt("gFast", 500)) { p.sp.edit().putInt("gFast", it).apply() })
+                  col.addView(PUi.text(tc, "Arrow mode: infinity strip (works only on this edge)"))
+                  col.addView(PUi.seg(tc, listOf("l" to "Left", "r" to "Right"), p.sp.getString("gSide", "r") ?: "r") { p.sp.edit().putString("gSide", it).apply() })
+                  col.addView(PUi.slider(tc, 80, 220, p.sp.getInt("gStrip", 130)) { p.sp.edit().putInt("gStrip", it).apply() })
                   col.addView(PUi.title(tc, "PAPER  ·  long-press to edit"))
                   col.addView(PUi.pill(tc, "Add paper") {
                       val v = dv
